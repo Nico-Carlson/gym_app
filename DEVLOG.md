@@ -39,12 +39,12 @@ The templates, overload and metrics work goes beyond these requirements. If time
 | The whole step is confirmed and the DEVLOG is updated | Merge, delete branch |
 | A milestone is done (end of Step 8, 9, 10; submission) | Tag |
 
-Rules: `main` always runs; one branch per step (`feature/8b-warmup`, `fix/snackbar`, `docs/readme`); commit messages are short and imperative ("Add warm-up flag to set input"); update the DEVLOG before the merge so it ships with the code. Assumes the remote is `origin` and the default branch is `main` (check with `git remote -v` and `git branch`).
+Rules: `master` always runs; one branch per step (`feature/8b-warmup`, `fix/snackbar`, `docs/readme`); commit messages are short and imperative ("Add warm-up flag to set input"); update the DEVLOG before the merge so it ships with the code. The remote is `origin` and the default branch is `master` (confirmed 2026-12-07; there is no `main`). Give multi-command blocks that stop on failure (join risky steps with `&&`), and never delete a branch before the merge is confirmed.
 
-**Branch** (from an up-to-date, clean `main`)
+**Branch** (from an up-to-date, clean `master`)
 ```
 git status
-git switch main
+git switch master
 git pull
 git switch -c feature/8b-warmup
 ```
@@ -61,14 +61,14 @@ git push -u origin feature/8b-warmup    # later pushes: git push
 ```
 flutter analyze
 flutter test test/metrics_test.dart test/seed_test.dart
-git switch main
+git switch master
 git pull
 git merge --no-ff feature/8b-warmup -m "Merge 8b: warm-up flag"
 git push
 git branch -d feature/8b-warmup
 git push origin --delete feature/8b-warmup
 ```
-**Tag** (on `main`, after the merge)
+**Tag** (on `master`, after the merge)
 ```
 git tag -a v0.8.0 -m "Step 8: muscles, warm-ups, body weight"
 git push origin v0.8.0
@@ -86,7 +86,7 @@ git log --oneline --graph --all   # see history
 ```
 **Cautions**
 - Never commit backup exports (personal training data), signing keys (`*.jks`, `key.properties`), `build/` or `.dart_tool/`.
-- Do not force-push `main`.
+- Do not force-push `master`.
 - Git does not roll back the phone's database. Before running older code (an old branch or tag) after a schema change, back up and expect to clear app data.
 
 ## Product direction (current plan)
@@ -169,7 +169,7 @@ Step by step; each step is small and runnable.
 - [ ] **Step 8 - Muscle groups, warm-ups, body weight log** (agreed 2026-12-07, see "Design decisions: Muscle groups / Warm-ups / Body weight log"). Schema v5 holds ALL of it in one migration; the UI lands in pieces:
   - [x] 8a-data (confirmed 2026-12-07): schema v5 (`exercise_muscles`, `exercises.equipment/bw_factor`, `sets.is_warmup`, `template_sets.is_warmup`, `body_weights`), `lib/muscles.dart`, `lib/data/seed_exercises.dart` (86 exercises: the owner's 43 + 43 starters), `Exercise` model, repository (`getExercises` returns muscle tags, `setExerciseProfile`, backup v5, `bw_factor` in the load maths). `test/seed_test.dart`.
   - [x] 8a-ui (confirmed 2026-12-07): `lib/screens/exercises_screen.dart` grouped by main muscle with an "Unassigned" group first; tune icon on each row opens `lib/widgets/exercise_profile_sheet.dart` (primary/secondary muscle chips, max 3 secondary, equipment chips, body-weight fraction for bodyweight lifts); a NEW exercise opens the sheet right after the name/split/reps dialog. `WorkoutProvider.setExerciseProfile(...)`; `effectiveWeight` now uses `bwFactor`. `dialogs.dart` and `utils.dart` unchanged (the old dialog builds a fresh `Exercise`, which is why `updateExercise` only writes name/split/reps/bodyweight).
-  - [ ] 8b Warm-up flag (delivered 2026-12-07, awaiting confirmation; `test/warmup_test.dart`). Repository queries skip warm-ups except `metricSets()`, which returns them for the Data tab; `computeMetrics` filters them out. Template editor: tap a row to toggle warm-up. Original scope: toggle in the set input card, edit dialog and template sets; "W" rows; warm-ups excluded from volume, PRs, e1RM, weekly sets, "Try:" and "Last time". Needs `session_screen.dart`, `template_editor_screen.dart`, `set_log.dart` / `TemplateSet` (add `isWarmup`).
+  - [x] 8b Warm-up flag (confirmed and merged to `master` 2026-12-07; `test/warmup_test.dart`). Repository queries skip warm-ups except `metricSets()`, which returns them for the Data tab; `computeMetrics` filters them out. Template editor: tap a row to toggle warm-up. Original scope: toggle in the set input card, edit dialog and template sets; "W" rows; warm-ups excluded from volume, PRs, e1RM, weekly sets, "Try:" and "Last time". Needs `session_screen.dart`, `template_editor_screen.dart`, `set_log.dart` / `TemplateSet` (add `isWarmup`).
   - [ ] 8c Body weight log: Body entry on the home screen, estimate flow, remove the Settings body weight field, provider `bodyKg` from the log, `effectiveWeight` uses `bwFactor`.
   - [ ] 8d Alternatives: "Swap" sheet on an exercise in a live workout or a planned template set, ranked by muscle overlap, filterable by equipment (see Design decisions).
 - [ ] **Step 9 - New metrics** (after Step 8): 9a exercise detail screen (e1RM, top weight, session volume, rep-range PR table, PR timeline); 9b weekly sets per muscle group with a target band (Settings, default 5-20, no on-chart dragging); 9c session duration and day-of-week charts; 9d strength standards (needs body weight).
@@ -320,3 +320,4 @@ Rest timer; goals per lift; per-muscle target bands; user-defined splits built f
 - 2026-12-07 (8a-data): Schema v5 + seed list (86 exercises, owner's 43 verbatim), `muscles.dart`, `Exercise` model, repository changes, backup v5, `test/seed_test.dart`. Migration logic verified in SQLite against the owner's export. Awaiting confirmation (`flutter test test/seed_test.dart`, then a full restart; the phone DB migrates in place, back up first from Settings > Data).
 - 2026-12-07: Owner confirmed 8a (data and UI) works. Project now tracked on GitHub; added "Git workflow". Next: 8b warm-up flag (needs current `session_screen.dart` and `template_editor_screen.dart`).
 - 2026-12-07 (8b): Warm-up flag delivered: models, repository, provider, metrics, edit dialog, session screen, template editor, Data tab (CSV gains a `warmup` column).
+- 2026-12-07: 8b merged to `master`. Default branch is `master`, Git workflow corrected. Next: 8c body weight log (needs current `home_menu.dart`, `settings_screen.dart`).
