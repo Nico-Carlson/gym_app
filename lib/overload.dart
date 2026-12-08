@@ -1,6 +1,7 @@
 // lib/overload.dart
 import 'models/exercise.dart';
 import 'models/set_log.dart';
+import 'models/workout_template.dart';
 
 /// One suggested set: weight in kilograms (storage unit) and target reps.
 typedef SuggestedSet = ({double weightKg, int reps});
@@ -24,10 +25,10 @@ class OverloadSuggestion {
 ///
 /// Returns null when there is no previous session to build on.
 OverloadSuggestion? suggestNext(
-  List<SetLog> lastSession,
-  Exercise exercise, {
-  required double stepKg,
-}) {
+    List<SetLog> lastSession,
+    Exercise exercise, {
+      required double stepKg,
+    }) {
   final done = lastSession.where((s) => s.completed).toList();
   if (done.isEmpty) return null;
 
@@ -46,9 +47,41 @@ OverloadSuggestion? suggestNext(
     sets: [
       for (final s in done)
         (
-          weightKg: s.weight,
-          reps: s.reps >= exercise.repMax ? exercise.repMax : s.reps + 1,
+        weightKg: s.weight,
+        reps: s.reps >= exercise.repMax ? exercise.repMax : s.reps + 1,
         ),
     ],
   );
+}
+
+/// Targets for the working sets of a template workout, keyed by
+/// (exerciseId, setNumber).
+///
+/// Each exercise's template sets are matched in order against its suggestion
+/// from [lastByExercise] (its last normal session). A template with fewer
+/// sets than the suggestion uses the first ones; extra template sets repeat
+/// the last suggested set. Warm-ups, exercises with no history and exercises
+/// missing from [exercises] get no entry, so they keep the template's values.
+Map<(int, int), SuggestedSet> templateTargets({
+  required List<TemplateSet> sets,
+  required Map<int, List<SetLog>> lastByExercise,
+  required Map<int, Exercise> exercises,
+  required double stepKg,
+}) {
+  final result = <(int, int), SuggestedSet>{};
+  final seen = <int, int>{}; // working sets already matched, per exercise
+  for (final s in sets) {
+    if (s.isWarmup) continue;
+    final index = seen[s.exerciseId] ?? 0;
+    seen[s.exerciseId] = index + 1;
+    final ex = exercises[s.exerciseId];
+    final last = lastByExercise[s.exerciseId];
+    if (ex == null || last == null) continue;
+    final suggestion = suggestNext(last, ex, stepKg: stepKg);
+    if (suggestion == null || suggestion.sets.isEmpty) continue;
+    final i =
+    index < suggestion.sets.length ? index : suggestion.sets.length - 1;
+    result[(s.exerciseId, s.setNumber)] = suggestion.sets[i];
+  }
+  return result;
 }

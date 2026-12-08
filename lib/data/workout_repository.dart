@@ -9,6 +9,7 @@ import '../muscles.dart';
 import '../models/set_log.dart';
 import '../models/workout.dart';
 import '../models/workout_template.dart';
+import '../overload.dart';
 import 'app_database.dart';
 
 class PersonalRecord {
@@ -169,9 +170,16 @@ class WorkoutRepository {
     return db.insert('workouts', w.toMap()..remove('id'));
   }
 
+  /// Saves date, split, notes and end time. Template link and deload flag
+  /// are NOT written here (see [setWorkoutDeload]), so a caller that rebuilds
+  /// a Workout without them can never clear them.
   Future<void> updateWorkout(Workout w) async {
     final db = await _db;
-    await db.update('workouts', w.toMap(), where: 'id = ?', whereArgs: [w.id]);
+    final map = w.toMap()
+      ..remove('id')
+      ..remove('template_id')
+      ..remove('is_deload');
+    await db.update('workouts', map, where: 'id = ?', whereArgs: [w.id]);
   }
 
   /// Sets are removed too (ON DELETE CASCADE).
@@ -379,7 +387,7 @@ class WorkoutRepository {
         AND s.workout_id = (
           SELECT w.id FROM workouts w
           JOIN sets s2 ON s2.workout_id = w.id
-          WHERE s2.exercise_id = ? AND s2.completed = 1
+          WHERE w.is_deload = 0 AND s2.exercise_id = ? AND s2.completed = 1
             AND s2.is_warmup = 0 $exclude
           ORDER BY w.date DESC, w.id DESC
           LIMIT 1
@@ -602,10 +610,14 @@ class WorkoutRepository {
     });
   }
 
-  /// Starts a workout dated now, pre-filled with the template's sets as
-  /// PLANNED sets (completed = 0) for the user to tick off. Returns the new
-  /// workout id.
-  Future<int> startWorkoutFromTemplate(int templateId) async {
+  /// Starts a workout dated now, pre-filled from the template as PLANNED sets
+  /// (completed = 0). A working set takes its target from [targets] (keyed by
+  /// exercise id and set number, see templateTargets in overload.dart); any
+  /// set without one keeps the template's own values. Returns the new id.
+  Future<int> startWorkoutFromTemplate(
+      int templateId, {
+        Map<(int, int), SuggestedSet> targets = const {},
+      }) async {
     final db = await _db;
     return db.transaction((txn) async {
       final t = await txn.query(
@@ -619,6 +631,8 @@ class WorkoutRepository {
         'date': DateTime.now().millisecondsSinceEpoch,
         'split_name': t.first['split_name'],
         'notes': null,
+        'template_id': templateId,
+        'is_deload': 0,
       });
 
       final sets = await txn.query(
@@ -628,12 +642,14 @@ class WorkoutRepository {
         orderBy: 'id',
       );
       for (final s in sets) {
+        final key = (s['exercise_id'] as int, s['set_number'] as int);
+        final target = s['is_warmup'] == 1 ? null : targets[key];
         await txn.insert('sets', {
           'workout_id': workoutId,
           'exercise_id': s['exercise_id'],
           'set_number': s['set_number'],
-          'reps': s['target_reps'],
-          'weight': s['target_weight'],
+          'reps': target?.reps ?? s['target_reps'],
+          'weight': target?.weightKg ?? s['target_weight'],
           'completed': 0,
           'is_warmup': s['is_warmup'],
         });
@@ -642,6 +658,66 @@ class WorkoutRepository {
     });
   }
 
+  /// Turns a workout's deload flag on or off.
+  Future<void> setWorkoutDeload(int workoutId, bool on) async {
+    final db = await _db;
+    await db.update(
+      'workouts',
+      {'is_deload': on ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [workoutId],
+    );
+  }
+
+  /// Re-targets the UNTICKED working sets of a template workout. A planned set
+  /// is matched by exercise and set number: it takes its entry in [targets],
+  /// else the template's own values. Ticked sets, warm-ups and planned sets
+  /// with no matching template set are left alone.
+  Future<void> applyTemplateTargets({
+    required int workoutId,
+    required int templateId,
+    required Map<(int, int), SuggestedSet> targets,
+  }) async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'template_sets',
+        where: 'template_id = ? AND is_warmup = 0',
+        whereArgs: [templateId],
+      );
+      final template = <(int, int), Map<String, Object?>>{};
+      for (final r in rows) {
+        template[(r['exercise_id'] as int, r['set_number'] as int)] = r;
+      }
+
+      final planned = await txn.query(
+        'sets',
+        where: 'workout_id = ? AND completed = 0 AND is_warmup = 0',
+        whereArgs: [workoutId],
+      );
+      for (final p in planned) {
+        final key = (p['exercise_id'] as int, p['set_number'] as int);
+        final target = targets[key];
+        if (target != null) {
+          await txn.update(
+            'sets',
+            {'reps': target.reps, 'weight': target.weightKg},
+            where: 'id = ?',
+            whereArgs: [p['id']],
+          );
+          continue;
+        }
+        final tr = template[key];
+        if (tr == null) continue;
+        await txn.update(
+          'sets',
+          {'reps': tr['target_reps'], 'weight': tr['target_weight']},
+          where: 'id = ?',
+          whereArgs: [p['id']],
+        );
+      }
+    });
+  }
   // -------------------------------------------------------------- body weight
 
   /// The whole body weight log, newest first.
@@ -680,7 +756,7 @@ class WorkoutRepository {
   Future<Map<String, Object?>> exportData() async {
     final db = await _db;
     return {
-      'version': 5,
+      'version': 6,
       'exportedAt': DateTime.now().toIso8601String(),
       'exercises': await db.query('exercises'),
       'exercise_muscles': await db.query('exercise_muscles'),
@@ -712,9 +788,10 @@ class WorkoutRepository {
       for (final table in [
         'exercises',
         'exercise_muscles',
+        // Templates before workouts: workouts reference them.
+        'templates',
         'workouts',
         'sets',
-        'templates',
         'template_sets',
         'body_weights',
       ]) {

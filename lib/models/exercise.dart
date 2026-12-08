@@ -1,5 +1,5 @@
 // lib/models/exercise.dart
-import '../../muscles.dart';
+import '../muscles.dart';
 
 /// A lift the user can log (e.g. "Bench Press").
 ///
