@@ -7,6 +7,7 @@ import 'package:sqflite/sqflite.dart' show DatabaseException;
 
 import '../data/workout_repository.dart';
 import '../metrics.dart';
+import '../models/body_weight.dart';
 import '../models/exercise.dart';
 import '../models/set_log.dart';
 import '../models/workout.dart';
@@ -63,9 +64,26 @@ class WorkoutProvider extends ChangeNotifier {
   /// +/- step in the current display unit.
   double get weightStep => _steps[unit] ?? unit.step;
 
-  /// The lifter's body weight in kg (0 = not set). Added to the load of
-  /// bodyweight exercises when computing volume, records and e1RM.
-  double bodyKg = 0;
+  /// The body weight log, newest first.
+  List<BodyWeight> bodyWeights = [];
+
+  /// Rough weight given before anything was logged (kg, 0 = none). It is a
+  /// preference, not a log entry.
+  double _bodyEstimateKg = 0;
+
+  /// True once the estimate question has been answered or skipped.
+  bool _bodyAsked = false;
+
+  static const _estimateKey = 'body_estimate_kg';
+  static const _askedKey = 'body_estimate_asked';
+
+  /// The body weight in kg used for bodyweight lifts: the newest log entry,
+  /// else the estimate, else 0 (only the added load counts).
+  double get bodyKg =>
+      bodyWeights.isEmpty ? _bodyEstimateKg : bodyWeights.first.weightKg;
+
+  /// True if the home menu should ask for an estimate.
+  bool get needsBodyEstimate => !_bodyAsked && bodyKg == 0;
 
   /// True if [exerciseId] is a bodyweight lift.
   bool isBodyweight(int exerciseId) =>
@@ -85,19 +103,6 @@ class WorkoutProvider extends ChangeNotifier {
   /// body weight (matches the SQL in the repository).
   double effectiveWeight(SetLog s) =>
       s.weight + bodyKg * _bodyFraction(s.exerciseId);
-
-  /// Saves body weight typed in the display unit (0 clears it) and
-  /// recomputes everything that uses it.
-  Future<void> setBodyWeight(double shown) async {
-    bodyKg = shown <= 0 ? 0 : fromDisplay(shown);
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setDouble('body_kg', bodyKg);
-    } catch (_) {}
-    await _refreshWorkouts();
-    records = await _repo.personalRecords(bodyKg: bodyKg);
-    await loadMetrics();
-  }
 
   /// Sets the step for the current unit and remembers it.
   Future<void> setWeightStep(double value) async {
@@ -181,7 +186,9 @@ class WorkoutProvider extends ChangeNotifier {
           final saved = prefs.getDouble('step_${u.name}');
           if (saved != null && saved > 0) _steps[u] = saved;
         }
-        bodyKg = prefs.getDouble('body_kg') ?? 0;
+        _bodyEstimateKg = prefs.getDouble(_estimateKey) ?? 0;
+        _bodyAsked = prefs.getBool(_askedKey) ?? false;
+        await prefs.remove('body_kg'); // replaced by the body weight log
       } catch (_) {}
       await _reloadAll();
       // A workout id saved in prefs means the app closed mid-workout. Offer
@@ -206,6 +213,8 @@ class WorkoutProvider extends ChangeNotifier {
   Future<void> _reloadAll() async {
     exercises = await _repo.getExercises();
     templates = await _repo.getTemplates();
+    // Loaded before the workouts: their volume depends on body weight.
+    bodyWeights = await _repo.getBodyWeights();
     await _refreshWorkouts();
     records = await _repo.personalRecords(bodyKg:bodyKg);
   }
@@ -231,6 +240,50 @@ class WorkoutProvider extends ChangeNotifier {
         await _repo.getSetsForWorkout(w.id!, onlyCompleted: true),
       );
     }
+  }
+
+  // ------------------------------------------------------------- body weight
+
+  /// Logs a weight, typed in the display unit, dated now.
+  Future<void> addBodyWeight(double shown) async {
+    if (shown <= 0) return;
+    await _repo.addBodyWeight(
+      BodyWeight(date: DateTime.now(), weightKg: fromDisplay(shown)),
+    );
+    await _afterBodyChange();
+  }
+
+  /// Saves an edited log entry.
+  Future<void> updateBodyWeight(BodyWeight entry) async {
+    await _repo.updateBodyWeight(entry);
+    await _afterBodyChange();
+  }
+
+  /// Deletes a log entry.
+  Future<void> deleteBodyWeight(int id) async {
+    await _repo.deleteBodyWeight(id);
+    await _afterBodyChange();
+  }
+
+  /// Records the answer to the one-time estimate question. [shown] is in the
+  /// display unit; null means the user skipped it.
+  Future<void> answerBodyEstimate(double? shown) async {
+    _bodyAsked = true;
+    if (shown != null && shown > 0) _bodyEstimateKg = fromDisplay(shown);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_askedKey, true);
+      await prefs.setDouble(_estimateKey, _bodyEstimateKg);
+    } catch (_) {}
+    await _afterBodyChange();
+  }
+
+  /// Reloads the log and recomputes everything that uses body weight.
+  Future<void> _afterBodyChange() async {
+    bodyWeights = await _repo.getBodyWeights();
+    await _refreshWorkouts();
+    records = await _repo.personalRecords(bodyKg: bodyKg);
+    await loadMetrics(); // notifies listeners
   }
 
   // ---------------------------------------------------------------- workouts
