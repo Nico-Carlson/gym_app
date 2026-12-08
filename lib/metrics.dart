@@ -64,6 +64,7 @@ class MetricSet {
     required this.reps,
     required this.weight,
     this.rir,
+    this.isWarmup = false,
   });
 
   final int workoutId;
@@ -77,6 +78,9 @@ class MetricSet {
 
   /// Reps in reserve; null = not logged.
   final int? rir;
+
+  /// Warm-up sets are listed in the Data view but excluded from all KPIs.
+  final bool isWarmup;
 
   double get volume => weight * reps;
 
@@ -94,6 +98,7 @@ class MetricSet {
     reps: m['reps'] as int,
     weight: (m['weight'] as num).toDouble(),
     rir: m['rir'] as int?,
+    isWarmup: ((m['is_warmup'] as int?) ?? 0) == 1,
   );
 }
 
@@ -299,12 +304,13 @@ class _ExSession {
 
 /// Computes every KPI for [period] from [all] (completed sets, ordered by
 /// workout date then id, as the repository returns them). [now] is injectable
-/// for tests.
+/// for tests. Warm-up sets are ignored.
 Metrics computeMetrics(
-  List<MetricSet> all,
-  MetricsPeriod period, {
-  DateTime? now,
-}) {
+    List<MetricSet> input,
+    MetricsPeriod period, {
+      DateTime? now,
+    }) {
+  final all = input.where((s) => !s.isWarmup).toList();
   final n = now ?? DateTime.now();
   final days = period.days;
   final start = days == null ? null : n.subtract(Duration(days: days));
@@ -430,13 +436,13 @@ Metrics computeMetrics(
       exSessions
           .putIfAbsent(id, () => [])
           .add(
-            _ExSession(
-              list.first.date,
-              list.fold<double>(0, (m, s) => math.max(m, s.estimated1RM)),
-              list.fold<double>(0, (m, s) => math.max(m, s.weight)),
-              list.fold<int>(0, (sum, s) => sum + s.reps),
-            ),
-          );
+        _ExSession(
+          list.first.date,
+          list.fold<double>(0, (m, s) => math.max(m, s.estimated1RM)),
+          list.fold<double>(0, (m, s) => math.max(m, s.weight)),
+          list.fold<int>(0, (sum, s) => sum + s.reps),
+        ),
+      );
     });
   }
 
@@ -521,7 +527,7 @@ Metrics computeMetrics(
     splitSessions.putIfAbsent(s.split, () => {}).add(s.workoutId);
     exVolume.update(
       s.exerciseId,
-      (v) => v + s.volume,
+          (v) => v + s.volume,
       ifAbsent: () => s.volume,
     );
     exSessionIds.putIfAbsent(s.exerciseId, () => {}).add(s.workoutId);
@@ -554,7 +560,7 @@ Metrics computeMetrics(
   for (final s in all) {
     byWeek.update(
       weekStart(s.date),
-      (v) => v + s.volume,
+          (v) => v + s.volume,
       ifAbsent: () => s.volume,
     );
     daily.update(_day(s.date), (v) => v + s.volume, ifAbsent: () => s.volume);
@@ -563,18 +569,18 @@ Metrics computeMetrics(
   final weeklyVolume = <WeekVolume>[
     for (var i = kWeeklyVolumeWeeks - 1; i >= 0; i--)
       (
-        weekStart: DateTime(
-          thisWeek.year,
-          thisWeek.month,
-          thisWeek.day - 7 * i,
-        ),
-        volume:
-            byWeek[DateTime(
-              thisWeek.year,
-              thisWeek.month,
-              thisWeek.day - 7 * i,
-            )] ??
-            0.0,
+      weekStart: DateTime(
+        thisWeek.year,
+        thisWeek.month,
+        thisWeek.day - 7 * i,
+      ),
+      volume:
+      byWeek[DateTime(
+        thisWeek.year,
+        thisWeek.month,
+        thisWeek.day - 7 * i,
+      )] ??
+          0.0,
       ),
   ];
 

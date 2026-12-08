@@ -57,6 +57,7 @@ class TemplateSet {
   final int setNumber;
   final int targetReps;
   final double targetWeight;
+  final bool isWarmup;
 
   /// Only populated by joined queries; never written to the database.
   final String? exerciseName;
@@ -68,6 +69,7 @@ class TemplateSet {
     required this.setNumber,
     required this.targetReps,
     required this.targetWeight,
+    this.isWarmup = false,
     this.exerciseName,
   });
 
@@ -78,6 +80,7 @@ class TemplateSet {
     'set_number': setNumber,
     'target_reps': targetReps,
     'target_weight': targetWeight,
+    'is_warmup': isWarmup ? 1 : 0,
   };
 
   factory TemplateSet.fromMap(Map<String, Object?> m) => TemplateSet(
@@ -87,6 +90,7 @@ class TemplateSet {
     setNumber: m['set_number'] as int,
     targetReps: m['target_reps'] as int,
     targetWeight: (m['target_weight'] as num).toDouble(),
+    isWarmup: ((m['is_warmup'] as int?) ?? 0) == 1,
     exerciseName: m['exercise_name'] as String?,
   );
 
@@ -94,6 +98,7 @@ class TemplateSet {
     int? setNumber,
     int? targetReps,
     double? targetWeight,
+    bool? isWarmup,
   }) => TemplateSet(
     id: id,
     templateId: templateId,
@@ -101,6 +106,7 @@ class TemplateSet {
     setNumber: setNumber ?? this.setNumber,
     targetReps: targetReps ?? this.targetReps,
     targetWeight: targetWeight ?? this.targetWeight,
+    isWarmup: isWarmup ?? this.isWarmup,
     exerciseName: exerciseName,
   );
 }

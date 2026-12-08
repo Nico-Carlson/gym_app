@@ -44,6 +44,7 @@ class _SessionScreenState extends State<SessionScreen> {
   Exercise? _exercise; // exercise picked in the input card
   List<SetLog> _lastSession = []; // its sets from the previous workout
   late WeightUnit _lastUnit;
+  bool _warmup = false; // the next added set is a warm-up
 
   final _weightCtl = TextEditingController();
   final _repsCtl = TextEditingController();
@@ -98,6 +99,7 @@ class _SessionScreenState extends State<SessionScreen> {
     setState(() {
       _exercise = e;
       _lastSession = last;
+      _warmup = false;
     });
     _rirCtl.clear();
     _prefill();
@@ -117,7 +119,9 @@ class _SessionScreenState extends State<SessionScreen> {
     final ex = _exercise;
     if (ex == null) return;
     final p = _p;
-    final current = _sets.where((s) => s.exerciseId == ex.id && s.completed).toList();
+    final current = _sets
+        .where((s) => s.exerciseId == ex.id && s.completed && !s.isWarmup)
+        .toList();
     final sug = _suggest(p);
     if (sug != null && current.length < sug.sets.length) {
       final t = sug.sets[current.length];
@@ -192,7 +196,9 @@ class _SessionScreenState extends State<SessionScreen> {
     final p = _p;
     final shown = double.tryParse(_weightCtl.text.replaceAll(',', '.'));
     final reps = int.tryParse(_repsCtl.text);
-    final rir = int.tryParse(_rirCtl.text)?.clamp(0, 10).toInt();
+    final rir = _warmup
+        ? null
+        : int.tryParse(_rirCtl.text)?.clamp(0, 10).toInt();
     if (shown == null || shown < 0 || reps == null || reps <= 0) {
       _snack('Enter weight and reps');
       return;
@@ -202,11 +208,13 @@ class _SessionScreenState extends State<SessionScreen> {
       exerciseId: ex.id!,
       reps: reps,
       rir: rir,
+      isWarmup: _warmup,
       weight: p.fromDisplay(shown), // typed in the user's unit, stored as kg
     );
     HapticFeedback.lightImpact();
     await _reloadSets();
-    if (mounted) _prefill();
+    // While warming up, keep what was typed so the next step up is quick.
+    if (mounted && !_warmup) _prefill();
   }
 
   /// Creates a new exercise from the dialog and selects it.
@@ -295,7 +303,7 @@ class _SessionScreenState extends State<SessionScreen> {
         context,
         title: 'Finish workout?',
         message:
-            '$planned unticked ${planned == 1 ? 'set' : 'sets'} will be discarded.',
+        '$planned unticked ${planned == 1 ? 'set' : 'sets'} will be discarded.',
         confirmLabel: 'Finish',
       );
       if (!ok || !mounted) return;
@@ -367,9 +375,9 @@ class _SessionScreenState extends State<SessionScreen> {
     }
 
     final scheme = Theme.of(context).colorScheme;
-    // Only completed sets count toward the totals.
-    final doneSets = _sets.where((s) => s.completed).toList();
-    final planned = _sets.length - doneSets.length;
+    // Only completed working sets count toward the totals.
+    final doneSets = _sets.where((s) => s.completed && !s.isWarmup).toList();
+    final planned = _sets.where((s) => !s.completed).length;
     final volume = doneSets.fold<double>(0, (sum, s) => sum + p.effectiveWeight(s) * s.reps);
 
     return Scaffold(
@@ -437,8 +445,17 @@ class _SessionScreenState extends State<SessionScreen> {
         return a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
 
+    // Warm-ups and working sets are numbered separately.
     final nextSetNumber =
-        _sets.where((s) => s.exerciseId == _exercise?.id && s.completed).length + 1;
+        _sets
+            .where(
+              (s) =>
+          s.exerciseId == _exercise?.id &&
+              s.completed &&
+              s.isWarmup == _warmup,
+        )
+            .length +
+            1;
 
     return Card(
       child: Padding(
@@ -491,7 +508,7 @@ class _SessionScreenState extends State<SessionScreen> {
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
                   '${_suggest(p)!.addWeight ? 'Try (add weight)' : 'Try (add reps)'}: '
-                  '${_suggest(p)!.sets.map((s) => '${_weightText(p, s.weightKg, _exercise!.bodyweight)} × ${s.reps}').join('  ·  ')}',
+                      '${_suggest(p)!.sets.map((s) => '${_weightText(p, s.weightKg, _exercise!.bodyweight)} × ${s.reps}').join('  ·  ')}',
                   style: Theme.of(context).textTheme.bodyMedium
                       ?.copyWith(color: scheme.primary),
                 ),
@@ -519,14 +536,26 @@ class _SessionScreenState extends State<SessionScreen> {
               onMinus: () => _bumpReps(-1),
               onPlus: () => _bumpReps(1),
             ),
-            const SizedBox(height: 12),
-            StepperField(
-              label: 'RIR (optional)',
-              controller: _rirCtl,
-              keyboardType: TextInputType.number,
-              formatters: [FilteringTextInputFormatter.digitsOnly],
-              onMinus: () => _bumpRir(-1),
-              onPlus: () => _bumpRir(1),
+            if (!_warmup) ...[
+              const SizedBox(height: 12),
+              StepperField(
+                label: 'RIR (optional)',
+                controller: _rirCtl,
+                keyboardType: TextInputType.number,
+                formatters: [FilteringTextInputFormatter.digitsOnly],
+                onMinus: () => _bumpRir(-1),
+                onPlus: () => _bumpRir(1),
+              ),
+            ],
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Warm-up set'),
+              value: _warmup,
+              onChanged: (v) {
+                setState(() => _warmup = v);
+                // Back to working sets: restore the suggested target.
+                if (!v) _prefill();
+              },
             ),
             const SizedBox(height: 16),
             SizedBox(
@@ -536,7 +565,11 @@ class _SessionScreenState extends State<SessionScreen> {
                 onPressed: _addSet,
                 icon: const Icon(Icons.add),
                 label: Text(
-                  _exercise == null ? 'Add set' : 'Add set $nextSetNumber',
+                  _warmup
+                      ? 'Add warm-up $nextSetNumber'
+                      : _exercise == null
+                      ? 'Add set'
+                      : 'Add set $nextSetNumber',
                   style: const TextStyle(fontSize: 18),
                 ),
               ),
@@ -560,18 +593,18 @@ class _SessionScreenState extends State<SessionScreen> {
   }
 
   /// Card listing the sets of one exercise. Completed sets show their number
-  /// and e1RM; planned sets show a checkbox to tick them off.
+  /// and e1RM (warm-ups show "W"); planned sets show a checkbox to tick them off.
   Widget _buildGroupCard(
-    BuildContext context,
-    WorkoutProvider p,
-    List<SetLog> sets,
-  ) {
+      BuildContext context,
+      WorkoutProvider p,
+      List<SetLog> sets,
+      ) {
     final bw = p.isBodyweight(sets.first.exerciseId);
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    // Planned weights don't count toward "Top".
+    // Planned and warm-up weights don't count toward "Top".
     final topWeight = sets
-        .where((s) => s.completed)
+        .where((s) => s.completed && !s.isWarmup)
         .fold<double>(0, (m, s) => s.weight > m ? s.weight : m);
 
     return Card(
@@ -614,30 +647,38 @@ class _SessionScreenState extends State<SessionScreen> {
               child: ListTile(
                 leading: sets[i].completed
                     ? Container(
-                        width: 28,
-                        height: 28,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: scheme.surfaceContainer,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Text(
-                          '${i + 1}',
-                          style: textTheme.labelLarge?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      )
+                  width: 28,
+                  height: 28,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainer,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Text(
+                    // Working sets count 1, 2, 3 on their own.
+                    sets[i].isWarmup
+                        ? 'W'
+                        : '${sets.take(i + 1).where((s) => !s.isWarmup).length}',
+                    style: textTheme.labelLarge?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                )
                     : Checkbox(value: false, onChanged: (_) => _tick(sets[i])),
                 title: Text(
                   '${_weightText(p, sets[i].weight, bw, withUnit: true)} × ${sets[i].reps}',
-                  style: textTheme.titleMedium,
+                  style: textTheme.titleMedium?.copyWith(
+                    // Warm-ups are dimmed.
+                    color: sets[i].isWarmup ? scheme.onSurfaceVariant : null,
+                  ),
                 ),
                 trailing: Text(
-                  sets[i].completed
-                      ? 'e1RM ${p.fmtWeight(sets[i].copyWith(weight: p.effectiveWeight(sets[i])).estimated1RM)}'
-                      '${sets[i].rir == null ? '' : ' · RIR ${sets[i].rir}'}'
-                      : 'planned',
+                  !sets[i].completed
+                      ? (sets[i].isWarmup ? 'warm-up · planned' : 'planned')
+                      : sets[i].isWarmup
+                      ? 'warm-up'
+                      : 'e1RM ${p.fmtWeight(sets[i].copyWith(weight: p.effectiveWeight(sets[i])).estimated1RM)}'
+                      '${sets[i].rir == null ? '' : ' · RIR ${sets[i].rir}'}',
                   style: textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),

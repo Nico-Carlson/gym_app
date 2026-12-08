@@ -15,11 +15,11 @@ import 'stepper_field.dart';
 /// Shows a Cancel / confirm dialog. Returns true only if the user confirms.
 /// [confirmLabel] defaults to "Delete" since most uses are destructive.
 Future<bool> confirmDialog(
-  BuildContext context, {
-  required String title,
-  required String message,
-  String confirmLabel = 'Delete',
-}) async {
+    BuildContext context, {
+      required String title,
+      required String message,
+      String confirmLabel = 'Delete',
+    }) async {
   final result = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
@@ -44,12 +44,12 @@ Future<bool> confirmDialog(
 
 /// Returns the trimmed text, or null if cancelled (empty string is valid).
 Future<String?> showTextDialog(
-  BuildContext context, {
-  required String title,
-  String initial = '',
-  String? hint,
-  bool multiline = false,
-}) => showDialog<String>(
+    BuildContext context, {
+      required String title,
+      String initial = '',
+      String? hint,
+      bool multiline = false,
+    }) => showDialog<String>(
   context: context,
   builder: (_) => _TextDialog(
     title: title,
@@ -120,12 +120,12 @@ class _TextDialogState extends State<_TextDialog> {
 /// The caller saves it. For a new exercise, [initialRepMin]/[initialRepMax]
 /// pre-fill the rep range (from Settings).
 Future<Exercise?> showExerciseDialog(
-  BuildContext context, {
-  Exercise? existing,
-  String initialSplit = 'Push',
-  int initialRepMin = 8,
-  int initialRepMax = 12,
-}) => showDialog<Exercise>(
+    BuildContext context, {
+      Exercise? existing,
+      String initialSplit = 'Push',
+      int initialRepMin = 8,
+      int initialRepMax = 12,
+    }) => showDialog<Exercise>(
   context: context,
   builder: (_) => _ExerciseDialog(
     existing: existing,
@@ -288,14 +288,14 @@ class _ExerciseDialogState extends State<_ExerciseDialog> {
 /// left untouched, the original stored weight is kept exactly (no rounding
 /// drift).
 Future<SetLog?> showEditSetDialog(
-  BuildContext context,
-  SetLog set, {
-  required String weightText,
-  required String unitLabel,
-  required double weightStep,
-  required double Function(double) toStorage,
-  bool bodyweight = false,
-}) => showDialog<SetLog>(
+    BuildContext context,
+    SetLog set, {
+      required String weightText,
+      required String unitLabel,
+      required double weightStep,
+      required double Function(double) toStorage,
+      bool bodyweight = false,
+    }) => showDialog<SetLog>(
   context: context,
   builder: (_) => _EditSetDialog(
     set: set,
@@ -342,6 +342,7 @@ class _EditSetDialogState extends State<_EditSetDialog> {
   late final TextEditingController _rir = TextEditingController(
     text: widget.set.rir?.toString() ?? '',
   );
+  late bool _warmup = widget.set.isWarmup;
   String? _error;
 
   @override
@@ -378,6 +379,7 @@ class _EditSetDialogState extends State<_EditSetDialog> {
 
   /// Validates the fields, then returns the updated set. An untouched weight
   /// keeps the stored kilograms exactly; an empty RIR clears the value.
+  /// Warm-ups carry no RIR.
   void _save() {
     final w = double.tryParse(_weight.text.replaceAll(',', '.'));
     final r = int.tryParse(_reps.text);
@@ -386,7 +388,9 @@ class _EditSetDialogState extends State<_EditSetDialog> {
       return;
     }
     final rirText = _rir.text.trim();
-    final rir = int.tryParse(rirText)?.clamp(0, 10).toInt();
+    final rir = _warmup
+        ? null
+        : int.tryParse(rirText)?.clamp(0, 10).toInt();
     final unchanged = _weight.text.trim() == widget.weightText;
     Navigator.pop(
       context,
@@ -395,6 +399,7 @@ class _EditSetDialogState extends State<_EditSetDialog> {
         weight: unchanged ? widget.set.weight : widget.toStorage(w),
         rir: rir,
         clearRir: rir == null,
+        isWarmup: _warmup,
       ),
     );
   }
@@ -431,14 +436,22 @@ class _EditSetDialogState extends State<_EditSetDialog> {
                 onMinus: () => _bumpReps(-1),
                 onPlus: () => _bumpReps(1),
               ),
-              const SizedBox(height: 12),
-              StepperField(
-                label: 'RIR (optional)',
-                controller: _rir,
-                keyboardType: TextInputType.number,
-                formatters: [FilteringTextInputFormatter.digitsOnly],
-                onMinus: () => _bumpRir(-1),
-                onPlus: () => _bumpRir(1),
+              if (!_warmup) ...[
+                const SizedBox(height: 12),
+                StepperField(
+                  label: 'RIR (optional)',
+                  controller: _rir,
+                  keyboardType: TextInputType.number,
+                  formatters: [FilteringTextInputFormatter.digitsOnly],
+                  onMinus: () => _bumpRir(-1),
+                  onPlus: () => _bumpRir(1),
+                ),
+              ],
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Warm-up set'),
+                value: _warmup,
+                onChanged: (v) => setState(() => _warmup = v),
               ),
               if (_error != null)
                 Padding(
@@ -470,11 +483,11 @@ class _EditSetDialogState extends State<_EditSetDialog> {
 /// Asks for one non-negative number (e.g. body weight). Returns the value,
 /// 0 when the field is left empty, or null if cancelled.
 Future<double?> showNumberDialog(
-  BuildContext context, {
-  required String title,
-  String initial = '',
-  String? suffix,
-}) => showDialog<double>(
+    BuildContext context, {
+      required String title,
+      String initial = '',
+      String? suffix,
+    }) => showDialog<double>(
   context: context,
   builder: (_) => _NumberDialog(title: title, initial: initial, suffix: suffix),
 );

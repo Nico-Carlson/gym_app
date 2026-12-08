@@ -46,7 +46,8 @@ class _SessionRow {
   double volume = 0;
 }
 
-/// The Data tab of the Metrics dashboard: every completed set as a searchable,
+/// The Data tab of the Metrics dashboard: every completed set (warm-ups
+/// marked, and left out of session totals) as a searchable,
 /// filterable, sortable list, a session timeline, and CSV export.
 ///
 /// It follows the dashboard's period selector. Picking dates with the
@@ -133,7 +134,10 @@ class _MetricsDataTabState extends State<MetricsDataTab> {
         });
       case _DataSort.e1rm:
         rows.sort((a, b) {
-          final c = _e1rm(b).compareTo(_e1rm(a));
+          // Warm-ups sort last: they have no meaningful e1RM.
+          final c = (b.isWarmup ? -1.0 : _e1rm(b)).compareTo(
+            a.isWarmup ? -1.0 : _e1rm(a),
+          );
           return c != 0 ? c : byDate(a, b, desc: true);
         });
     }
@@ -148,6 +152,7 @@ class _MetricsDataTabState extends State<MetricsDataTab> {
         s.workoutId,
         () => _SessionRow(s.workoutId, s.date, s.split),
       );
+      if (s.isWarmup) continue;
       row.exercises.add(s.exerciseName);
       row.sets += 1;
       row.volume += s.volume;
@@ -183,7 +188,7 @@ class _MetricsDataTabState extends State<MetricsDataTab> {
   Future<void> _exportCsv(WorkoutProvider p, List<MetricSet> rows) async {
     final unit = p.unitLabel;
     final b = StringBuffer(
-      'date,split,exercise,set,weight_$unit,reps,est_1rm_$unit,rir\n',
+      'date,split,exercise,set,weight_$unit,reps,est_1rm_$unit,rir,warmup\n',
     );
     final iso = DateFormat('yyyy-MM-dd');
     for (final s in rows) {
@@ -197,6 +202,7 @@ class _MetricsDataTabState extends State<MetricsDataTab> {
           s.reps,
           _csv(p.fmtWeight(_e1rm(s))),
           s.rir ?? '',
+          s.isWarmup ? 1 : 0,
         ].join(','),
       );
     }
@@ -228,6 +234,17 @@ class _MetricsDataTabState extends State<MetricsDataTab> {
     }
 
     final rows = _filtered(all, p.metricsPeriod);
+    // set_number counts warm-ups too, so number working sets here.
+    final counts = <(int, int), int>{};
+    final numbers = <MetricSet, int>{
+      for (final s in all)
+        if (!s.isWarmup)
+          s: counts.update(
+            (s.workoutId, s.exerciseId),
+            (n) => n + 1,
+            ifAbsent: () => 1,
+          ),
+    };
     final sessions = _view == _DataView.sessions
         ? _sessions(rows)
         : const <_SessionRow>[];
@@ -255,7 +272,7 @@ class _MetricsDataTabState extends State<MetricsDataTab> {
           SliverList(
             delegate: SliverChildBuilderDelegate(
               (context, i) => _view == _DataView.sets
-                  ? _setTile(p, rows[i])
+                  ? _setTile(p, rows[i], numbers[rows[i]])
                   : _sessionTile(p, sessions[i]),
               childCount: itemCount,
             ),
@@ -378,7 +395,7 @@ class _MetricsDataTabState extends State<MetricsDataTab> {
   }
 
   /// One logged set.
-  Widget _setTile(WorkoutProvider p, MetricSet s) {
+  Widget _setTile(WorkoutProvider p, MetricSet s, int? number) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final rir = s.rir == null ? '' : ' · RIR ${s.rir}';
@@ -386,7 +403,7 @@ class _MetricsDataTabState extends State<MetricsDataTab> {
       contentPadding: const EdgeInsets.symmetric(horizontal: 16),
       title: Text(s.exerciseName, style: tt.titleSmall),
       subtitle: Text(
-        '${DateFormat.yMMMd().format(s.date)} · ${s.split} · set ${s.setNumber}$rir',
+        '${DateFormat.yMMMd().format(s.date)} · ${s.split} · ${s.isWarmup ? 'warm-up' : 'set $number'}$rir',
         style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
       ),
       trailing: Column(
@@ -398,7 +415,7 @@ class _MetricsDataTabState extends State<MetricsDataTab> {
             style: tt.titleSmall,
           ),
           Text(
-            'e1RM ${p.fmtWeight(_e1rm(s))}',
+            s.isWarmup ? 'warm-up' : 'e1RM ${p.fmtWeight(_e1rm(s))}',
             style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
           ),
         ],
