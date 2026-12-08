@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import 'exercise_detail_screen.dart';
 import '../metrics.dart';
 import '../state/workout_provider.dart';
 
@@ -401,6 +402,12 @@ class _MetricsDataTabState extends State<MetricsDataTab> {
     final rir = s.rir == null ? '' : ' · RIR ${s.rir}';
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ExerciseDetailScreen(exerciseId: s.exerciseId),
+        ),
+      ),
       title: Text(s.exerciseName, style: tt.titleSmall),
       subtitle: Text(
         '${DateFormat.yMMMd().format(s.date)} · ${s.split} · ${s.isWarmup ? 'warm-up' : 'set $number'}$rir',

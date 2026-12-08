@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'exercise_detail_screen.dart';
 import '../models/exercise.dart';
 import '../muscles.dart';
 import '../state/settings_provider.dart';
@@ -118,10 +119,18 @@ class ExercisesScreen extends StatelessWidget {
                 ListTile(
                   title: Text(e.name),
                   subtitle: Text(_subtitle(e)),
-                  onTap: () => _edit(context, e),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => ExerciseDetailScreen(exerciseId: e.id!)),
+                  ),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      IconButton(
+                        icon: const Icon(Icons.edit_outlined),
+                        tooltip: 'Edit',
+                        onPressed: () => _edit(context, e),
+                      ),
                       IconButton(
                         icon: const Icon(Icons.tune),
                         tooltip: 'Muscles & equipment',
