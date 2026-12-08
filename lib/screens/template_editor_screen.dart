@@ -13,17 +13,19 @@ import '../widgets/stepper_field.dart';
 
 /// One planned set while editing. Weight is kept in kilograms.
 class _Planned {
-  _Planned(this.exerciseId, this.reps, this.weightKg);
+  _Planned(this.exerciseId, this.reps, this.weightKg, {this.isWarmup = false});
   final int exerciseId;
   final int reps;
   final double weightKg;
+  bool isWarmup; // toggled by tapping the row
 }
 
 /// Create or edit a template. [template] null means create mode.
 ///
 /// Uses the same flow as the session screen: pick an exercise, adjust the
 /// prefilled weight/reps with steppers, tap "Add set". Added sets are listed
-/// below, grouped by exercise, and can be swiped away.
+/// below, grouped by exercise; tap one to switch warm-up on or off, or swipe
+/// it away.
 class TemplateEditorScreen extends StatefulWidget {
   const TemplateEditorScreen({super.key, this.template});
 
@@ -43,6 +45,7 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
   Exercise? _exercise; // exercise picked in the input card
   List<SetLog> _lastSession = []; // its sets from the last real workout
   bool _loading = false;
+  bool _warmup = false; // the next added set is a warm-up
 
   WorkoutProvider get _p => context.read<WorkoutProvider>();
 
@@ -72,7 +75,14 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
     if (!mounted) return;
     setState(() {
       for (final s in rows) {
-        _sets.add(_Planned(s.exerciseId, s.targetReps, s.targetWeight));
+        _sets.add(
+          _Planned(
+            s.exerciseId,
+            s.targetReps,
+            s.targetWeight,
+            isWarmup: s.isWarmup,
+          ),
+        );
       }
       _loading = false;
     });
@@ -87,17 +97,20 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
     setState(() {
       _exercise = e;
       _lastSession = last;
+      _warmup = false;
     });
     _prefill();
   }
 
-  /// Prefills from the last set of this exercise already in the template,
+  /// Prefills from the last working set of this exercise already in the template,
   /// else from the last logged session, else empty.
   void _prefill() {
     final ex = _exercise;
     if (ex == null) return;
     final p = _p;
-    final inTemplate = _sets.where((s) => s.exerciseId == ex.id).lastOrNull;
+    final inTemplate = _sets
+        .where((s) => s.exerciseId == ex.id && !s.isWarmup)
+        .lastOrNull;
     if (inTemplate != null) {
       _weightCtl.text = p.fmtWeight(inTemplate.weightKg);
       _repsCtl.text = '${inTemplate.reps}';
@@ -143,7 +156,11 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
       return;
     }
     HapticFeedback.lightImpact();
-    setState(() => _sets.add(_Planned(ex.id!, reps, _p.fromDisplay(shown))));
+    setState(
+          () => _sets.add(
+        _Planned(ex.id!, reps, _p.fromDisplay(shown), isWarmup: _warmup),
+      ),
+    );
   }
 
   /// Saves and closes; shows a snackbar if the name is already taken.
@@ -162,6 +179,7 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
           ),
           targetReps: s.reps,
           targetWeight: s.weightKg,
+          isWarmup: s.isWarmup,
         ),
     ];
     final t = WorkoutTemplate(
@@ -247,8 +265,14 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
         if (am != bm) return am - bm;
         return a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
+    // Warm-ups and working sets are numbered separately.
     final nextNumber =
-        _sets.where((s) => s.exerciseId == _exercise?.id).length + 1;
+        _sets
+            .where(
+              (s) => s.exerciseId == _exercise?.id && s.isWarmup == _warmup,
+        )
+            .length +
+            1;
 
     return Card(
       child: Padding(
@@ -295,7 +319,15 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
               onMinus: () => _bumpReps(-1),
               onPlus: () => _bumpReps(1),
             ),
-            const SizedBox(height: 16),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Warm-up set'),
+              value: _warmup,
+              onChanged: (v) {
+                setState(() => _warmup = v);
+                if (!v) _prefill();
+              },
+            ),
             SizedBox(
               height: 56,
               width: double.infinity,
@@ -303,7 +335,11 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
                 onPressed: _addSet,
                 icon: const Icon(Icons.add),
                 label: Text(
-                  _exercise == null ? 'Add set' : 'Add set $nextNumber',
+                  _warmup
+                      ? 'Add warm-up $nextNumber'
+                      : _exercise == null
+                      ? 'Add set'
+                      : 'Add set $nextNumber',
                   style: const TextStyle(fontSize: 18),
                 ),
               ),
@@ -352,6 +388,12 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
                   onDismissed: (_) =>
                       setState(() => _sets.remove(entry.value[i])),
                   child: ListTile(
+                    onTap: () => setState(
+                          () => entry.value[i].isWarmup = !entry.value[i].isWarmup,
+                    ),
+                    trailing: entry.value[i].isWarmup
+                        ? Text('warm-up', style: textTheme.bodySmall)
+                        : null,
                     leading: Container(
                       width: 28,
                       height: 28,
@@ -361,7 +403,9 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
                         shape: BoxShape.circle,
                       ),
                       child: Text(
-                        '${i + 1}',
+                        entry.value[i].isWarmup
+                            ? 'W'
+                            : '${entry.value.take(i + 1).where((s) => !s.isWarmup).length}',
                         style: textTheme.labelLarge?.copyWith(
                           color: scheme.onSurfaceVariant,
                         ),
@@ -370,7 +414,10 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
                     title: Text(
                       '${p.fmtWeight(entry.value[i].weightKg)} ${p.unitLabel}'
                           ' × ${entry.value[i].reps}',
-                      style: textTheme.titleMedium,
+                      style: textTheme.titleMedium?.copyWith(
+                        // Warm-ups are dimmed.
+                        color: entry.value[i].isWarmup ? scheme.onSurfaceVariant : null,
+                      ),
                     ),
                   ),
                 ),

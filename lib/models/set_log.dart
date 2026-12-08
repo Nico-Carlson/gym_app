@@ -8,6 +8,9 @@
 ///
 /// [rir] is "reps in reserve" (how many more reps you could have done);
 /// null means it was not logged.
+///
+/// [isWarmup] marks a warm-up set: it is shown, but never counts toward
+/// volume, records, e1RM or suggestions.
 class SetLog {
   final int? id;
   final int workoutId;
@@ -17,6 +20,7 @@ class SetLog {
   final double weight;
   final bool completed;
   final int? rir;
+  final bool isWarmup;
 
   /// Only populated by joined queries; never written to the database.
   final String? exerciseName;
@@ -30,6 +34,7 @@ class SetLog {
     required this.weight,
     this.completed = true,
     this.rir,
+    this.isWarmup = false,
     this.exerciseName,
   });
 
@@ -47,6 +52,7 @@ class SetLog {
     'weight': weight,
     'completed': completed ? 1 : 0,
     'rir': rir,
+    'is_warmup': isWarmup ? 1 : 0,
   };
 
   factory SetLog.fromMap(Map<String, Object?> m) => SetLog(
@@ -59,6 +65,7 @@ class SetLog {
     // Rows from before schema v2 (or old backups) have no column: done.
     completed: ((m['completed'] as int?) ?? 1) == 1,
     rir: m['rir'] as int?,
+    isWarmup: ((m['is_warmup'] as int?) ?? 0) == 1,
     exerciseName: m['exercise_name'] as String?,
   );
 
@@ -72,6 +79,7 @@ class SetLog {
     bool? completed,
     int? rir,
     bool clearRir = false,
+    bool? isWarmup,
   }) => SetLog(
     id: id ?? this.id,
     workoutId: workoutId,
@@ -81,6 +89,7 @@ class SetLog {
     weight: weight ?? this.weight,
     completed: completed ?? this.completed,
     rir: clearRir ? null : (rir ?? this.rir),
+    isWarmup: isWarmup ?? this.isWarmup,
     exerciseName: exerciseName,
   );
 }

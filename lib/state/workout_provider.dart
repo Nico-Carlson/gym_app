@@ -210,11 +210,18 @@ class WorkoutProvider extends ChangeNotifier {
     records = await _repo.personalRecords(bodyKg:bodyKg);
   }
 
-  WorkoutSummary _summarize(List<SetLog> sets) => WorkoutSummary(
-    exerciseCount: sets.map((s) => s.exerciseId).toSet().length,
-    setCount: sets.length,
-    volume: sets.fold<double>(0, (sum, s) => sum + effectiveWeight(s) * s.reps),
-  );
+  /// Totals for a workout's completed sets; warm-ups are left out.
+  WorkoutSummary _summarize(List<SetLog> all) {
+    final sets = all.where((s) => !s.isWarmup).toList();
+    return WorkoutSummary(
+      exerciseCount: sets.map((s) => s.exerciseId).toSet().length,
+      setCount: sets.length,
+      volume: sets.fold<double>(
+        0,
+            (sum, s) => sum + effectiveWeight(s) * s.reps,
+      ),
+    );
+  }
 
   Future<void> _refreshWorkouts() async {
     workouts = await _repo.getWorkouts();
@@ -298,6 +305,7 @@ class WorkoutProvider extends ChangeNotifier {
     required int reps,
     required double weight,
     int? rir,
+    bool isWarmup = false,
   }) async {
     await _repo.addSet(
       workoutId: workoutId,
@@ -305,6 +313,7 @@ class WorkoutProvider extends ChangeNotifier {
       reps: reps,
       weight: weight,
       rir: rir,
+      isWarmup: isWarmup,
     );
     await _afterSetChange(workoutId);
   }
@@ -336,12 +345,12 @@ class WorkoutProvider extends ChangeNotifier {
 
   /// Returns the created exercise, or null if the name already exists.
   Future<Exercise?> addExercise(
-    String name,
-    String split, {
-    int repMin = 8,
-    int repMax = 12,
-    bool bodyweight = false,
-  }) async {
+      String name,
+      String split, {
+        int repMin = 8,
+        int repMax = 12,
+        bool bodyweight = false,
+      }) async {
     try {
       final e = Exercise(
         name: name.trim(),
@@ -376,12 +385,12 @@ class WorkoutProvider extends ChangeNotifier {
   /// then refreshes everything that depends on them (the body-weight fraction
   /// changes volume, records and e1RM).
   Future<void> setExerciseProfile(
-    Exercise e, {
-    required Equipment equipment,
-    required double bwFactor,
-    required List<Muscle> primary,
-    required List<Muscle> secondary,
-  }) async {
+      Exercise e, {
+        required Equipment equipment,
+        required double bwFactor,
+        required List<Muscle> primary,
+        required List<Muscle> secondary,
+      }) async {
     await _repo.setExerciseProfile(
       e.id!,
       equipment: equipment,

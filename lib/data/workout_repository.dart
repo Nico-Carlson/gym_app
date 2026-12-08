@@ -27,10 +27,10 @@ class PersonalRecord {
 ///
 /// Rule: anything that measures performance (records, volume, "last time")
 /// only counts sets with completed = 1. Planned template sets are completed = 0
-/// until the user ticks them off.
+/// until the user ticks them off. Warm-up sets (is_warmup = 1) never count.
 class WorkoutRepository {
   WorkoutRepository({AppDatabase? database})
-    : _appDb = database ?? AppDatabase.instance;
+      : _appDb = database ?? AppDatabase.instance;
 
   final AppDatabase _appDb;
   Future<Database> get _db => _appDb.database;
@@ -67,11 +67,11 @@ class WorkoutRepository {
   /// Replaces an exercise's muscle tags. A muscle listed as primary is never
   /// also stored as secondary.
   Future<void> _writeMuscles(
-    DatabaseExecutor db,
-    int exerciseId,
-    List<Muscle> primary,
-    List<Muscle> secondary,
-  ) async {
+      DatabaseExecutor db,
+      int exerciseId,
+      List<Muscle> primary,
+      List<Muscle> secondary,
+      ) async {
     await db.delete(
       'exercise_muscles',
       where: 'exercise_id = ?',
@@ -130,12 +130,12 @@ class WorkoutRepository {
 
   /// Saves equipment, body-weight fraction and muscle tags for one exercise.
   Future<void> setExerciseProfile(
-    int id, {
-    required Equipment equipment,
-    required double bwFactor,
-    required List<Muscle> primary,
-    required List<Muscle> secondary,
-  }) async {
+      int id, {
+        required Equipment equipment,
+        required double bwFactor,
+        required List<Muscle> primary,
+        required List<Muscle> secondary,
+      }) async {
     final db = await _db;
     await db.transaction((txn) async {
       await txn.update(
@@ -228,6 +228,7 @@ class WorkoutRepository {
           'reps': s['reps'],
           'weight': s['weight'],
           'completed': 1,
+          'is_warmup': s['is_warmup'],
         });
       }
       return newId;
@@ -245,12 +246,13 @@ class WorkoutRepository {
     required double weight,
     bool completed = true,
     int? rir,
+    bool isWarmup = false,
   }) async {
     final db = await _db;
     return db.transaction((txn) async {
       final r = await txn.rawQuery(
         'SELECT COALESCE(MAX(set_number), 0) + 1 AS next '
-        'FROM sets WHERE workout_id = ? AND exercise_id = ?',
+            'FROM sets WHERE workout_id = ? AND exercise_id = ?',
         [workoutId, exerciseId],
       );
       final next = r.first['next'] as int;
@@ -262,6 +264,7 @@ class WorkoutRepository {
         'weight': weight,
         'completed': completed ? 1 : 0,
         'rir': rir,
+        'is_warmup': isWarmup ? 1 : 0,
       });
     });
   }
@@ -297,9 +300,9 @@ class WorkoutRepository {
   /// All sets of a workout, planned and completed, in entry order. Pass
   /// [onlyCompleted] for statistics.
   Future<List<SetLog>> getSetsForWorkout(
-    int workoutId, {
-    bool onlyCompleted = false,
-  }) async {
+      int workoutId, {
+        bool onlyCompleted = false,
+      }) async {
     final db = await _db;
     final filter = onlyCompleted ? 'AND s.completed = 1' : '';
     final rows = await db.rawQuery(
@@ -319,9 +322,9 @@ class WorkoutRepository {
   /// Completed sets from the most recent earlier session that included this
   /// exercise. Powers the "Last: 135 x 8, 135 x 8, 135 x 6" hint.
   Future<List<SetLog>> lastSessionSets(
-    int exerciseId, {
-    int? excludeWorkoutId,
-  }) async {
+      int exerciseId, {
+        int? excludeWorkoutId,
+      }) async {
     final db = await _db;
     final exclude = excludeWorkoutId == null ? '' : 'AND w.id != ?';
     final args = <Object>[
@@ -332,11 +335,12 @@ class WorkoutRepository {
     final rows = await db.rawQuery('''
       SELECT s.*, e.name AS exercise_name
       FROM sets s JOIN exercises e ON e.id = s.exercise_id
-      WHERE s.exercise_id = ? AND s.completed = 1
+      WHERE s.exercise_id = ? AND s.completed = 1 AND s.is_warmup = 0
         AND s.workout_id = (
           SELECT w.id FROM workouts w
           JOIN sets s2 ON s2.workout_id = w.id
-          WHERE s2.exercise_id = ? AND s2.completed = 1 $exclude
+          WHERE s2.exercise_id = ? AND s2.completed = 1
+            AND s2.is_warmup = 0 $exclude
           ORDER BY w.date DESC, w.id DESC
           LIMIT 1
         )
@@ -360,27 +364,27 @@ class WorkoutRepository {
              MAX(CASE WHEN s.reps <= 1 THEN $load
                       ELSE $load * (1 + s.reps / 30.0) END) AS best_1rm
       FROM sets s JOIN exercises e ON e.id = s.exercise_id
-      WHERE s.completed = 1
+      WHERE s.completed = 1 AND s.is_warmup = 0
       GROUP BY e.id
       ORDER BY e.name COLLATE NOCASE
     ''');
     return rows
         .map(
           (r) => PersonalRecord(
-            exerciseId: r['exercise_id'] as int,
-            exerciseName: r['exercise_name'] as String,
-            maxWeight: (r['max_weight'] as num).toDouble(),
-            bestEstimated1RM: (r['best_1rm'] as num).toDouble(),
-          ),
-        )
+        exerciseId: r['exercise_id'] as int,
+        exerciseName: r['exercise_name'] as String,
+        maxWeight: (r['max_weight'] as num).toDouble(),
+        bestEstimated1RM: (r['best_1rm'] as num).toDouble(),
+      ),
+    )
         .toList();
   }
 
   /// Total volume (weight x reps) per workout for one exercise, oldest first.
   Future<List<({DateTime date, double volume})>> volumeHistory(
-    int exerciseId, {
-    double bodyKg = 0,
-  }) async {
+      int exerciseId, {
+        double bodyKg = 0,
+      }) async {
     final db = await _db;
     // Bodyweight lifts store only the added load; add body weight x the
     // exercise's bw_factor to get the load actually moved. bodyKg is a double,
@@ -392,7 +396,7 @@ class WorkoutRepository {
       SELECT w.date AS date, SUM($load * s.reps) AS volume
       FROM sets s JOIN workouts w ON w.id = s.workout_id
       JOIN exercises e ON e.id = s.exercise_id
-      WHERE s.exercise_id = ? AND s.completed = 1
+      WHERE s.exercise_id = ? AND s.completed = 1 AND s.is_warmup = 0
       GROUP BY w.id
       ORDER BY w.date
     ''',
@@ -401,14 +405,16 @@ class WorkoutRepository {
     return rows
         .map(
           (r) => (
-            date: DateTime.fromMillisecondsSinceEpoch(r['date'] as int),
-            volume: (r['volume'] as num).toDouble(),
-          ),
-        )
+      date: DateTime.fromMillisecondsSinceEpoch(r['date'] as int),
+      volume: (r['volume'] as num).toDouble(),
+      ),
+    )
         .toList();
   }
 
   /// Every completed set joined with its workout and exercise, oldest first.
+  /// Warm-ups are included (the Data view lists them); [computeMetrics]
+  /// leaves them out of every KPI.
   /// Feeds the metrics engine (all KPI maths happens in Dart, not SQL).
   ///
   /// The weight column is the load moved: for bodyweight lifts it already
@@ -423,7 +429,7 @@ class WorkoutRepository {
     final rows = await db.rawQuery('''
       SELECT s.workout_id, w.date, w.split_name, s.exercise_id,
              e.name AS exercise_name, s.set_number, s.reps,
-             $load AS weight, s.rir
+             $load AS weight, s.rir, s.is_warmup
       FROM sets s
       JOIN workouts w ON w.id = s.workout_id
       JOIN exercises e ON e.id = s.exercise_id
@@ -465,10 +471,10 @@ class WorkoutRepository {
   }
 
   Future<void> _insertTemplateSets(
-    Transaction txn,
-    int templateId,
-    List<TemplateSet> sets,
-  ) async {
+      Transaction txn,
+      int templateId,
+      List<TemplateSet> sets,
+      ) async {
     for (final s in sets) {
       await txn.insert('template_sets', {
         'template_id': templateId,
@@ -476,6 +482,7 @@ class WorkoutRepository {
         'set_number': s.setNumber,
         'target_reps': s.targetReps,
         'target_weight': s.targetWeight,
+        'is_warmup': s.isWarmup ? 1 : 0,
       });
     }
   }
@@ -548,6 +555,7 @@ class WorkoutRepository {
           'set_number': s['set_number'],
           'target_reps': s['reps'],
           'target_weight': s['weight'],
+          'is_warmup': s['is_warmup'],
         });
       }
       return templateId;
@@ -587,6 +595,7 @@ class WorkoutRepository {
           'reps': s['target_reps'],
           'weight': s['target_weight'],
           'completed': 0,
+          'is_warmup': s['is_warmup'],
         });
       }
       return workoutId;
