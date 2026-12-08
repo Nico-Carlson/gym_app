@@ -3,25 +3,6 @@
 ## Purpose
 Flutter (Android-first) app for logging gym sessions set by set, tracking progressive overload across Push/Pull/Legs, and analysing the data in a CRM-style metrics dashboard. All data is stored locally in SQLite. It is (1) a Mobile Apps class final project (requirements: data retention + a working app) and (2) a portfolio piece the owner will actually use in the gym.
 
-## Class requirements (Final Project - Rev A, 80 pts)
-Source: `Final_Project_-_Rev_A.pdf` (the owner calls these the "loose" requirements). Graded on: functionality and completeness, technical accuracy, code quality and documentation, professional polish, usability and presentation.
-
-| Requirement | Status |
-|---|---|
-| At least 3 images (UI graphics, photos, logos or illustrations) | Done: `logo.png`, `home_header.jpg`, `about_hero.jpg` in `assets/images/`, plus a spare `empty_state.png` for later empty screens |
-| At least one stateful widget, used meaningfully | Done (`SessionScreen`, `TemplateEditorScreen`, dialogs) |
-| Navigation (routes / pages / screens) | Done |
-| An About tab/page describing the app's purpose | Done: `lib/screens/about_screen.dart`, opened from the Drawer. Update its feature list as metrics and overload features land |
-| Clear, intentional theme or purpose | Done (`lib/theme.dart`; progressive overload tracking) |
-| At least TWO of: drawers, tabs, navigation bars, equivalent structures | Done: Drawer (`lib/widgets/app_drawer.dart`) and a TabBar in the Workouts hub. A second TabBar arrives with the Metrics dashboard (Step 7) |
-| Data source (optional, encouraged) | Done: local SQLite |
-| Visually polished, stable, appropriate to show an employer | Ongoing |
-| Code cleanly formatted, readable and FULLY COMMENTED | **Partly done.** Doc comments added to `session_screen`, `dialogs`, `stepper_field`, `settings_screen`, `settings_provider`, `main`, `app_drawer`. Everything else needs the Step 10 pass: doc comment on every class and method, comments on non-obvious logic |
-
-Submission is three separate items: (1) source code folder, unzipped, as for professional review; (2) screenshots OR a screen recording showing key screens, navigation, functional features and dynamic/interactive elements; (3) a single ZIP containing only the project directory (do NOT zip source and project together). Suggested: run `flutter clean` before zipping to drop `build/` and `.dart_tool/`.
-
-The templates, overload and metrics work goes beyond these requirements. If time or tokens run short, the gaps above take priority over extra depth.
-
 ## Start here (new model or successor)
 - **How the owner wants to work:** step by step. Explain each change. By default, tell the owner what to add/change and let them type it. When the owner says "write up clean files", deliver whole files (never fragments for data-layer code). Update this DEVLOG after each step. The owner is token-limited, so keep replies tight, and **keep enough room to rewrite this DEVLOG; say so before running low.**
 - **Git:** the project is tracked on GitHub. Give the owner the commands at the right moments (see "Git workflow").
@@ -107,21 +88,6 @@ Planned features:
 3. **Overload KPIs** (Metrics): per-lift status (progressing / stalled / regressing from recent e1RM and load/reps changes), progression type per session (load up / reps up / neither), hard sets per week by split (sets at or below a user RIR cap; sets without RIR logged count as hard), share of sets logged at 0-3 RIR. CRM tie-in: a stalled lift is the churn risk of a lift.
 4. **Schema v3** (one migration for all of it): `sets.rir INTEGER NULL`, `exercises.rep_min INTEGER NOT NULL DEFAULT 8`, `exercises.rep_max INTEGER NOT NULL DEFAULT 12`. Backup export already dumps whole tables, so older backups keep importing (missing columns take defaults). Update `Exercise`/`SetLog` models, exercise dialog (rep range), `_onCreate` and `_onUpgrade` (`oldVersion < 3`).
 
-## CRM framing (important, easy to get wrong)
-The owner defined **CRM = Customer Relationship Management**: a strategic process organisations use to manage, analyse and improve their interactions with customers, using data-driven insights and information systems that store and analyse customer data. (Earlier in the project "full CRM" was wrongly read as CRUD.) The metrics dashboard should read like a CRM analytics dashboard applied to the lifter's own data. This is a portfolio piece; the KPI cards are what demonstrate it.
-
-| CRM concept | In this app |
-|---|---|
-| Customer | the lifter (single user) |
-| Interaction / touchpoint | a completed workout session |
-| Engagement | sessions per week vs a target |
-| Retention | % of weeks in the period with at least one session |
-| Churn risk | days since last session -> Active / At risk / Lapsed (per lift: stalled progress) |
-| Lifetime value | lifetime volume, sets, reps, sessions |
-| Segmentation | by split (Push/Pull/Legs) and by exercise |
-| Activity timeline | session list + calendar heatmap |
-| Records database | filterable table of every logged set, CSV export |
-
 ### KPI spec (Metrics dashboard)
 Period selector: 7d / 30d / 90d / 1y / All. Each card shows its value and the change vs the previous period of equal length (no delta for "All"). Only completed sets and workouts that have at least one completed set count.
 - **Engagement:** sessions in period; weekly consistency (avg sessions/week vs the weekly target from Settings, `SettingsProvider.weeklyTarget`, default 4).
@@ -173,7 +139,7 @@ Step by step; each step is small and runnable.
   - [x] 8c Body weight log (pushed 2026-12-07). **On screen it is called "Weight", not "Body"** (owner's rename; "Body" elsewhere in this DEVLOG means this entry): `lib/models/body_weight.dart`, `lib/screens/body_screen.dart` (log, edit weight, change date, delete), `lib/widgets/body_estimate_dialog.dart`; Body card on the home menu (not in the Drawer); repository body weight CRUD; provider `bodyKg` is now a getter (newest entry, else estimate, else 0); Settings body weight field and `body_kg` pref removed. No schema change.
     - Choices made at delivery: the estimate is asked on the home menu at launch when nothing is logged; prefs `body_estimate_kg` / `body_estimate_asked` (not in the backup). The estimate is kept, so it applies again if every entry is deleted.
   - [x] 8d Alternatives (pushed 2026-12-07): `lib/alternatives.dart`, `lib/widgets/swap_sheet.dart`, `test/alternatives_test.dart`; Swap in the live session and template editor. Only unticked sets move; reps kept; working weights from the new exercise's last session; warm-ups and never-logged exercises get 0, shown as "Set weight" / "No weight" (ticking opens the editor).
-  - [ ] 8e Template targets (agreed 2026-12-07): starting from a template fills unticked working sets from `suggestNext` (no history: template values; extra sets repeat the last suggestion; warm-ups keep template values; the template is never changed). A "Deload day" switch at the top of a template workout (off by default) uses template values instead, and deload workouts are skipped by "Last:" and "Try:" (still in History and Metrics). Needs schema v6 (`workouts.template_id`, `workouts.is_deload`), backup version bump, `app_database.dart`, `models/workout.dart`.
+  - [x] 8e Template targets (delivered 2026-12-07, awaiting confirmation; `feature/8e-template-targets`): starting from a template fills unticked working sets from `suggestNext` (no history: template values; extra sets repeat the last suggestion; warm-ups keep template values; the template is never changed). A "Deload day" switch at the top of a template workout (off by default) uses template values instead, and deload workouts are skipped by "Last:" and "Try:" (still in History and Metrics). Needs schema v6 (`workouts.template_id`, `workouts.is_deload`), backup version bump, `app_database.dart`, `models/workout.dart`.
   - Original 8d scope. Alternatives: "Swap" sheet on an exercise in a live workout or a planned template set, ranked by muscle overlap, filterable by equipment (see Design decisions).
 - [ ] **Step 9 - New metrics** (after Step 8): 9a exercise detail screen (e1RM, top weight, session volume, rep-range PR table, PR timeline); 9b weekly sets per muscle group with a target band (Settings, default 5-20, no on-chart dragging); 9c session duration and day-of-week charts; 9d strength standards (needs body weight).
 - [ ] **Step 10 - Final polish and submission** (was Step 8) (the rubric grades this, do not skip): full commenting pass (doc comment on every class/method in all files not yet covered), `dart format .`, `flutter analyze` clean, remove unused code (`copyWorkout`), README with screenshots, app icon, screenshots or screen recording, `flutter clean` before zipping.
@@ -240,7 +206,7 @@ Dependencies: `sqflite`, `sqflite_common_ffi` (desktop dev only), `path`, `provi
 ### Theme (`lib/theme.dart`, owner-written)
 Single accent `kAccent` (0xFFE8590C) on neutral surfaces, `kRadius = 14`, `buildTheme(Brightness)` (Material 3, custom card/input/button/dialog/nav themes), plus reusable `SectionHeader(text)` (small uppercase label) and `IconBadge(icon)` (tinted rounded square). New UI should use these and `Theme.of(context).colorScheme` tokens rather than hard-coded colors.
 
-## Schema (version 5)
+## Schema (version 6)
 ```
 exercises(id, name UNIQUE NOCASE, default_split, rep_min INTEGER DEFAULT 8, rep_max INTEGER DEFAULT 12,
           bodyweight INTEGER NOT NULL DEFAULT 0, bw_factor REAL NOT NULL DEFAULT 1.0,
@@ -248,7 +214,8 @@ exercises(id, name UNIQUE NOCASE, default_split, rep_min INTEGER DEFAULT 8, rep_
 exercise_muscles(id, exercise_id -> exercises CASCADE, muscle TEXT, role 'primary'|'secondary',
                  UNIQUE(exercise_id, muscle))
 body_weights(id, date INTEGER epoch ms, weight_kg REAL)
-workouts(id, date INTEGER epoch ms (start), split_name, notes, ended_at INTEGER NULL)
+workouts(id, date INTEGER epoch ms (start), split_name, notes, ended_at INTEGER NULL,
+         template_id INTEGER NULL -> templates ON DELETE SET NULL, is_deload INTEGER NOT NULL DEFAULT 0)
 sets(id, workout_id -> workouts CASCADE, exercise_id -> exercises RESTRICT,
      set_number, reps, weight REAL (kg), completed INTEGER DEFAULT 1, rir INTEGER NULL,
      is_warmup INTEGER NOT NULL DEFAULT 0)
@@ -262,6 +229,7 @@ Migration v3 -> v4: `ALTER TABLE workouts ADD COLUMN ended_at INTEGER`; `ALTER T
 Migration v4 -> v5: adds `exercises.equipment`, `exercises.bw_factor`, `sets.is_warmup`, `template_sets.is_warmup`, creates `exercise_muscles` and `body_weights`, then `AppDatabase.applySeedTags(insertMissing: true)` matches `kSeedExercises` to existing exercises BY NAME: untagged matches get muscles, equipment and `bw_factor` (an existing `bodyweight = 1` is never cleared; name, split and rep range are never changed), missing starters are inserted, custom exercises stay untagged ("Unassigned"). Safe to run twice. Existing sets all stay `is_warmup = 0`. Backup export is `version: 5`; a backup without `exercise_muscles` is tagged from the seed by name after import (nothing new added). The migration was checked in SQLite against the owner's real export (43 exercises -> 87 with one custom, 86 tagged); the Dart itself has not been compiled by the assistant.
 
 ## Design decisions
+- **Template targets and deload (8e, 2026-12-07):** starting a template fills its unticked working sets from `suggestNext` (`templateTargets` in `overload.dart`); with no history, the template's values. A Deload day switch on the session screen (template workouts only) uses the template's values instead. Migration v5 -> v6 adds `workouts.template_id` (NULL, FK ON DELETE SET NULL) and `workouts.is_deload` (0). Deload sessions are skipped as the source of "Last:" and "Try:"; they still count in History and Metrics. Turning the switch on or off re-targets only unticked working template sets, matched by exercise and set number. `updateWorkout` no longer writes `template_id` or `is_deload`.
 - **Double progression** (`lib/overload.dart`): if every completed set of the last session reached `rep_max`, suggest +1 weight step and restart at `rep_min`; otherwise same weight and +1 rep per set, capped at `rep_max`. Weights in the suggestion are kg internally. RIR is not part of the rule yet.
 - **Default rep range** (Settings) only pre-fills the New exercise dialog; it never rewrites existing exercises.
 - **One row per set**, not per exercise: overload tracking needs each set (135x8, 135x8, 135x6).
@@ -326,3 +294,4 @@ Rest timer; goals per lift; per-muscle target bands; user-defined splits built f
 - 2026-12-07 (8b): Warm-up flag delivered: models, repository, provider, metrics, edit dialog, session screen, template editor, Data tab (CSV gains a `warmup` column).
 - 2026-12-07: 8b merged to `master`. Default branch is `master`, Git workflow corrected. Next: 8c body weight log (needs current `home_menu.dart`, `settings_screen.dart`).
 - 2026-12-07 (8c): Body weight log delivered and pushed; the owner calls the entry "Weight" instead of "Body". Next: 8d alternatives (needs current `session_screen.dart`, `template_editor_screen.dart`).
+- 2026-12-07 (8e): Template targets and Deload day delivered. Schema v6 (`workouts.template_id`, `workouts.is_deload`), backup version 6. Awaiting confirmation: back up first, then check a normal template start, a deload toggle on and off mid-workout, and that deload sessions do not change "Last:" or "Try:".

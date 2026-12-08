@@ -17,7 +17,8 @@ class AppDatabase {
   /// v4: workouts.ended_at (timer), exercises.bodyweight (pull-ups, dips)
   /// v5: exercise_muscles (muscle tags), exercises.equipment / bw_factor,
   ///     sets.is_warmup, template_sets.is_warmup, body_weights (weight log)
-  static const _dbVersion = 5;
+  /// v6: workouts.template_id, workouts.is_deload (template targets, deload)
+  static const _dbVersion = 6;
 
   Database? _db;
 
@@ -34,7 +35,7 @@ class AppDatabase {
     );
   }
 
-  /// Fresh install: creates the latest schema directly (v5).
+  /// Fresh install: creates the latest schema directly (v6).
   Future<void> _onCreate(Database db, int version) async {
     await db.execute('''
       CREATE TABLE exercises (
@@ -54,7 +55,10 @@ class AppDatabase {
         date INTEGER NOT NULL,
         split_name TEXT NOT NULL,
         notes TEXT,
-        ended_at INTEGER
+        ended_at INTEGER,
+        template_id INTEGER
+          REFERENCES templates(id) ON DELETE SET NULL,
+        is_deload INTEGER NOT NULL DEFAULT 0
       )
     ''');
     await db.execute('''
@@ -131,6 +135,17 @@ class AppDatabase {
       // Tag the exercises the user already has (by name) and add the starters
       // they do not have yet. Custom exercises stay untagged ("Unassigned").
       await applySeedTags(db, insertMissing: true);
+    }
+    if (oldVersion < 6) {
+      // NULL template_id = blank workout (or template since deleted).
+      // is_deload 0 = normal session. Existing workouts keep both defaults.
+      await db.execute(
+        'ALTER TABLE workouts ADD COLUMN template_id INTEGER '
+            'REFERENCES templates(id) ON DELETE SET NULL',
+      );
+      await db.execute(
+        'ALTER TABLE workouts ADD COLUMN is_deload INTEGER NOT NULL DEFAULT 0',
+      );
     }
   }
 

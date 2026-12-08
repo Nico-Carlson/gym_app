@@ -314,6 +314,16 @@ class _SessionScreenState extends State<SessionScreen> {
       );
   }
 
+  /// Flips the deload switch of this template workout, then re-reads the sets
+  /// so the planned targets on screen follow the change.
+  Future<void> _toggleDeload(bool on) async {
+    await _p.setDeload(widget.workoutId, on);
+    if (!mounted) return;
+    await _load();
+    if (!mounted) return;
+    _snack(on ? 'Deload: template targets' : 'Targets back to suggestions');
+  }
+
   /// Ends the workout. If planned sets are still unticked, asks first because
   /// they are discarded; a workout with no completed sets is discarded too.
   Future<void> _finish() async {
@@ -444,6 +454,17 @@ class _SessionScreenState extends State<SessionScreen> {
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
             ),
+          if (widget.isActive && w.templateId != null) ...[
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Deload day'),
+              subtitle: const Text(
+                "Use the template's own targets instead of suggestions",
+              ),
+              value: w.isDeload,
+              onChanged: _toggleDeload,
+            ),
+          ],
           const SizedBox(height: 12),
           _buildInputCard(context, p, w),
           const SizedBox(height: 16),

@@ -13,6 +13,7 @@ import '../models/set_log.dart';
 import '../models/workout.dart';
 import '../models/workout_template.dart';
 import '../muscles.dart';
+import '../overload.dart';
 import '../utils.dart';
 
 typedef VolumePoint = ({DateTime date, double volume});
@@ -488,13 +489,62 @@ class WorkoutProvider extends ChangeNotifier {
   /// Starts a workout from a template. Its sets arrive as PLANNED sets
   /// (completed = 0). Returns the new workout id and makes it the active one.
   Future<int> startWorkoutFromTemplate(int templateId) async {
-    final id = await _repo.startWorkoutFromTemplate(templateId);
+    final sets = await _repo.getTemplateSets(templateId);
+    final targets = await _templateTargets(sets);
+    final id = await _repo.startWorkoutFromTemplate(
+      templateId,
+      targets: targets,
+    );
     activeWorkoutId = id;
     unfinishedWorkoutId = null;
     await _saveActiveId(id);
     await _refreshWorkouts();
     notifyListeners();
     return id;
+  }
+
+  /// Working-set targets for a template's sets: each exercise's suggestion
+  /// from its last normal session (see [templateTargets]). Warm-ups and
+  /// exercises with no history are left out, so they keep template values.
+  Future<Map<(int, int), SuggestedSet>> _templateTargets(
+      List<TemplateSet> sets, {
+        int? excludeWorkoutId,
+      }) async {
+    final lastByExercise = <int, List<SetLog>>{};
+    for (final s in sets) {
+      if (s.isWarmup || lastByExercise.containsKey(s.exerciseId)) continue;
+      lastByExercise[s.exerciseId] =
+      await lastSession(s.exerciseId, excludeWorkoutId: excludeWorkoutId);
+    }
+    return templateTargets(
+      sets: sets,
+      lastByExercise: lastByExercise,
+      exercises: {for (final e in exercises) if (e.id != null) e.id!: e},
+      stepKg: fromDisplay(weightStep),
+    );
+  }
+
+  /// Turns the deload switch of a template workout on or off. Its unticked
+  /// working sets are re-targeted: the template's own values when on, the
+  /// suggestions when off. Ticked sets are never touched.
+  Future<void> setDeload(int workoutId, bool on) async {
+    final w = await _repo.getWorkout(workoutId);
+    if (w == null || w.isDeload == on) return;
+    await _repo.setWorkoutDeload(workoutId, on);
+    final templateId = w.templateId;
+    if (templateId != null) {
+      final sets = await _repo.getTemplateSets(templateId);
+      final targets = on
+          ? const <(int, int), SuggestedSet>{}
+          : await _templateTargets(sets, excludeWorkoutId: workoutId);
+      await _repo.applyTemplateTargets(
+        workoutId: workoutId,
+        templateId: templateId,
+        targets: targets,
+      );
+    }
+    await _refreshWorkouts();
+    await _afterSetChange(workoutId);
   }
 
   /// Deletes a template (its target sets cascade). Logged workouts are kept.
