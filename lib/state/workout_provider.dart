@@ -14,6 +14,7 @@ import '../models/workout.dart';
 import '../models/workout_template.dart';
 import '../muscles.dart';
 import '../overload.dart';
+import '../session_stats.dart';
 import '../utils.dart';
 
 typedef VolumePoint = ({DateTime date, double volume});
@@ -602,12 +603,17 @@ class WorkoutProvider extends ChangeNotifier {
   /// and the KPIs computed from them.
   MetricsPeriod metricsPeriod = MetricsPeriod.d30;
   List<MetricSet> metricSets = [];
+
+  /// Start and end time of every workout with a completed set. Feeds the
+  /// session length and weekday charts. Not filtered by period; the cards do that.
+  List<SessionTiming> sessionTimings = [];
   Metrics? metrics;
 
   /// Reloads all completed sets and recomputes the KPIs. The dashboard calls
   /// this when it opens; metrics are not refreshed after every set edit.
   Future<void> loadMetrics() async {
     metricSets = await _repo.metricSets(bodyKg: bodyKg);
+    sessionTimings = await _repo.workoutTimings();
     metrics = computeMetrics(metricSets, metricsPeriod);
     notifyListeners();
   }
