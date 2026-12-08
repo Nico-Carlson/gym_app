@@ -259,6 +259,33 @@ class SettingsScreen extends StatelessWidget {
                 'keep their own range.',
           ),
 
+          // ------------------------------------------------ weekly muscle band
+          const SectionHeader('Weekly sets per muscle'),
+          _stepperTile(
+            context,
+            title: 'Minimum sets',
+            subtitle: 'Below this a muscle is under-trained that week',
+            value: settings.muscleSetsMin,
+            min: SettingsProvider.minMuscleSets,
+            max: SettingsProvider.maxMuscleSets,
+            onChanged: (v) =>
+                context.read<SettingsProvider>().setMuscleSetsMin(v),
+          ),
+          _stepperTile(
+            context,
+            title: 'Maximum sets',
+            subtitle: 'Above this a muscle is over the target',
+            value: settings.muscleSetsMax,
+            min: SettingsProvider.minMuscleSets,
+            max: SettingsProvider.maxMuscleSets,
+            onChanged: (v) =>
+                context.read<SettingsProvider>().setMuscleSetsMax(v),
+          ),
+          _hint(
+            context,
+            'Primary muscle counts 1 set, secondary 0.5. Warm-ups are not counted.',
+          ),
+
           // ------------------------------------------------------------- data
           const SectionHeader('Data'),
           ListTile(

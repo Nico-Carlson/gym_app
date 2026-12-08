@@ -12,6 +12,8 @@ class SettingsProvider extends ChangeNotifier {
   static const _kTarget = 'weekly_target';
   static const _kRepMin = 'default_rep_min';
   static const _kRepMax = 'default_rep_max';
+  static const _kMuscleMin = 'muscle_sets_min';
+  static const _kMuscleMax = 'muscle_sets_max';
 
   /// Allowed range for [weeklyTarget].
   static const int minWeeklyTarget = 1;
@@ -20,6 +22,10 @@ class SettingsProvider extends ChangeNotifier {
   /// Allowed range for the default rep range bounds.
   static const int minReps = 1;
   static const int maxReps = 50;
+
+  /// Allowed range for the weekly sets-per-muscle band.
+  static const int minMuscleSets = 1;
+  static const int maxMuscleSets = 40;
 
   /// Light, dark or follow the system. Read by the app root.
   ThemeMode themeMode = ThemeMode.system;
@@ -32,6 +38,10 @@ class SettingsProvider extends ChangeNotifier {
   /// Existing exercises keep their own range.
   int defaultRepMin = 8;
   int defaultRepMax = 12;
+
+  /// Weekly working-set band per muscle (default 5-20).
+  int muscleSetsMin = 5;
+  int muscleSetsMax = 20;
 
   /// Loads saved preferences. Call once at startup.
   Future<void> init() async {
@@ -52,6 +62,13 @@ class SettingsProvider extends ChangeNotifier {
           .clamp(minReps, maxReps)
           .toInt();
       if (defaultRepMax < defaultRepMin) defaultRepMax = defaultRepMin;
+      muscleSetsMin = (prefs.getInt(_kMuscleMin) ?? 5)
+          .clamp(minMuscleSets, maxMuscleSets)
+          .toInt();
+      muscleSetsMax = (prefs.getInt(_kMuscleMax) ?? 20)
+          .clamp(minMuscleSets, maxMuscleSets)
+          .toInt();
+      if (muscleSetsMax < muscleSetsMin) muscleSetsMax = muscleSetsMin;
     } catch (_) {
       // Keep the defaults.
     }
@@ -111,4 +128,33 @@ class SettingsProvider extends ChangeNotifier {
       await prefs.setInt(_kRepMax, defaultRepMax);
     } catch (_) {}
   }
+
+  /// Sets the minimum weekly sets. Raises the maximum if needed.
+  Future<void> setMuscleSetsMin(int value) async {
+    final next = value.clamp(minMuscleSets, maxMuscleSets).toInt();
+    if (next == muscleSetsMin) return;
+    muscleSetsMin = next;
+    if (muscleSetsMax < next) muscleSetsMax = next;
+    notifyListeners();
+    await _saveMuscleBand();
+  }
+
+  /// Sets the maximum weekly sets. Lowers the minimum if needed.
+  Future<void> setMuscleSetsMax(int value) async {
+    final next = value.clamp(minMuscleSets, maxMuscleSets).toInt();
+    if (next == muscleSetsMax) return;
+    muscleSetsMax = next;
+    if (muscleSetsMin > next) muscleSetsMin = next;
+    notifyListeners();
+    await _saveMuscleBand();
+  }
+
+  Future<void> _saveMuscleBand() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_kMuscleMin, muscleSetsMin);
+      await prefs.setInt(_kMuscleMax, muscleSetsMax);
+    } catch (_) {}
+  }
+
 }

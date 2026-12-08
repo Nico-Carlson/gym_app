@@ -6,6 +6,7 @@ import '../metrics.dart';
 import '../state/settings_provider.dart';
 import '../state/workout_provider.dart';
 import '../theme.dart';
+import '../widgets/weekly_muscle_card.dart';
 import '../widgets/action_card.dart';
 import '../widgets/kpi_card.dart';
 import 'records_screen.dart';
@@ -175,6 +176,10 @@ class MetricsOverviewTab extends StatelessWidget {
                 'stalled ${m.liftsStalled} · regressing ${m.liftsRegressing}',
           ),
         ),
+
+        // ------------------------------------------------- weekly muscle sets
+        const SectionHeader('Weekly sets per muscle'),
+        _full(const WeeklyMuscleCard()),
 
         // ----------------------------------------------------- segmentation
         const SectionHeader('Training mix'),
