@@ -10,6 +10,7 @@ import '../models/set_log.dart';
 import '../models/workout.dart';
 import '../models/workout_template.dart';
 import '../overload.dart';
+import '../session_stats.dart';
 import 'app_database.dart';
 
 class PersonalRecord {
@@ -485,6 +486,30 @@ class WorkoutRepository {
       ORDER BY w.date, w.id, s.id
     ''');
     return rows.map(MetricSet.fromMap).toList();
+  }
+
+  /// Start and end time of every workout that has at least one completed set.
+  /// Feeds the session length and weekday charts.
+  Future<List<SessionTiming>> workoutTimings() async {
+    final db = await _db;
+    final rows = await db.rawQuery('''
+      SELECT w.id AS workout_id, w.date AS start_ms, w.ended_at AS end_ms
+      FROM workouts w
+      WHERE EXISTS (
+        SELECT 1 FROM sets s WHERE s.workout_id = w.id AND s.completed = 1
+      )
+      ORDER BY w.date
+    ''');
+    return [
+      for (final r in rows)
+        (
+        workoutId: r['workout_id'] as int,
+        start: DateTime.fromMillisecondsSinceEpoch(r['start_ms'] as int),
+        end: r['end_ms'] == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(r['end_ms'] as int),
+        ),
+    ];
   }
 
   // ---------------------------------------------------------------- templates

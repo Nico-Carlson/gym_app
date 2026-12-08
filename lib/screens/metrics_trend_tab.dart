@@ -8,9 +8,16 @@ import '../metrics.dart';
 import '../state/workout_provider.dart';
 import '../theme.dart';
 import '../utils.dart';
+import '../widgets/session_cards.dart';
 
 /// Number of weeks the calendar heatmap covers.
 const int _kHeatmapWeeks = 16;
+
+/// Start of the selected period, or null for "All".
+DateTime? _periodCutoff(Metrics m) {
+  final days = m.period.days;
+  return days == null ? null : DateTime.now().subtract(Duration(days: days));
+}
 
 /// Trends tab: weekly volume bars, an estimated-1RM line for one lift, and a
 /// training calendar heatmap.
@@ -64,6 +71,16 @@ class _MetricsTrendsTabState extends State<MetricsTrendsTab> {
         ),
         const SectionHeader('Training calendar'),
         _HeatmapCard(m: m),
+        const SectionHeader('Session length'),
+        SessionLengthCard(
+          all: p.sessionTimings,
+          since: _periodCutoff(m),
+        ),
+        const SectionHeader('Day of week'),
+        WeekdayCard(
+          all: p.sessionTimings,
+          since: _periodCutoff(m),
+        ),
       ],
     );
   }
