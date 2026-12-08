@@ -2,13 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/exercise.dart';
+import '../muscles.dart';
 import '../state/settings_provider.dart';
 import '../state/workout_provider.dart';
 import '../theme.dart';
-import '../utils.dart';
 import '../widgets/dialogs.dart';
+import '../widgets/exercise_profile_sheet.dart';
 
-/// Add, rename, re-split, and delete exercises.
+/// Add, rename, re-split, tag with muscles, and delete exercises. Grouped by
+/// each exercise's main (first primary) muscle; exercises without muscle tags
+/// are listed first under "Unassigned".
 class ExercisesScreen extends StatelessWidget {
   const ExercisesScreen({super.key});
 
@@ -19,6 +22,8 @@ class ExercisesScreen extends StatelessWidget {
         persist: false,));
   }
 
+  /// New exercise: name/split/reps dialog first, then the muscles sheet so a
+  /// new exercise is never left untagged by accident.
   Future<void> _add(BuildContext context) async {
     final s = context.read<SettingsProvider>();
     final draft = await showExerciseDialog(
@@ -34,8 +39,11 @@ class ExercisesScreen extends StatelessWidget {
       repMax: draft.repMax,
       bodyweight: draft.bodyweight,
     );
-    if (created == null && context.mounted) {
+    if (!context.mounted) return;
+    if (created == null) {
       _snack(context, '"${draft.name}" already exists');
+    } else {
+      await showExerciseProfileSheet(context, created);
     }
   }
 
@@ -52,18 +60,47 @@ class ExercisesScreen extends StatelessWidget {
     final confirmed = await confirmDialog(
       context,
       title: 'Delete "${e.name}"?',
-      message: 'This can only be deleted if it has no logged sets.',
+      message: 'This can only be deleted if it has no logged sets and is not '
+          'used in a template.',
     );
     if (!confirmed || !context.mounted) return;
     final ok = await context.read<WorkoutProvider>().deleteExercise(e.id!);
     if (!ok && context.mounted) {
-      _snack(context, '"${e.name}" has logged sets, so it can\'t be deleted');
+      _snack(
+        context,
+        '"${e.name}" is used in a workout or template, so it can\'t be deleted',
+      );
     }
+  }
+
+  /// "+ Triceps, Shoulders · Barbell · 8–12 reps" (or "No muscles set").
+  String _subtitle(Exercise e) {
+    final parts = <String>[];
+    if (!e.hasMuscles) {
+      parts.add('No muscles set');
+    } else {
+      if (e.secondaryMuscles.isNotEmpty) {
+        parts.add('+ ${e.secondaryMuscles.map((m) => m.label).join(', ')}');
+      }
+      parts.add(e.equipment.label);
+    }
+    if (e.bodyweight) parts.add('Bodyweight');
+    parts.add('${e.repMin}–${e.repMax} reps');
+    return parts.join(' · ');
   }
 
   @override
   Widget build(BuildContext context) {
     final p = context.watch<WorkoutProvider>();
+
+    // Group by main muscle; null = not tagged yet. The repository returns
+    // exercises A to Z, so each group stays alphabetical.
+    final groups = <Muscle?, List<Exercise>>{};
+    for (final e in p.exercises) {
+      (groups[e.mainMuscle] ??= []).add(e);
+    }
+    final order = <Muscle?>[null, ...Muscle.values];
+
     return Scaffold(
       appBar: AppBar(title: const Text('Exercises')),
       floatingActionButton: FloatingActionButton.extended(
@@ -74,22 +111,31 @@ class ExercisesScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.only(bottom: 96),
         children: [
-          for (final split in kSplits) ...[
-            SectionHeader(split),
-            for (final e in p.exercises.where((e) => e.defaultSplit == split))
-              ListTile(
-                title: Text(e.name),
-                subtitle: Text(
-                  '${e.bodyweight ? 'Bodyweight · ' : ''}${e.repMin}–${e.repMax} reps',
+          for (final m in order)
+            if (groups[m] != null) ...[
+              SectionHeader(m == null ? 'Unassigned' : m.label),
+              for (final e in groups[m]!)
+                ListTile(
+                  title: Text(e.name),
+                  subtitle: Text(_subtitle(e)),
+                  onTap: () => _edit(context, e),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.tune),
+                        tooltip: 'Muscles & equipment',
+                        onPressed: () => showExerciseProfileSheet(context, e),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline),
+                        tooltip: 'Delete',
+                        onPressed: () => _delete(context, e),
+                      ),
+                    ],
+                  ),
                 ),
-                onTap: () => _edit(context, e),
-                trailing: IconButton(
-                  icon: const Icon(Icons.delete_outline),
-                  tooltip: 'Delete',
-                  onPressed: () => _delete(context, e),
-                ),
-              ),
-          ],
+            ],
         ],
       ),
     );

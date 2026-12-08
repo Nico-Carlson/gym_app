@@ -11,6 +11,7 @@ import '../models/exercise.dart';
 import '../models/set_log.dart';
 import '../models/workout.dart';
 import '../models/workout_template.dart';
+import '../muscles.dart';
 import '../utils.dart';
 
 typedef VolumePoint = ({DateTime date, double volume});
@@ -70,10 +71,20 @@ class WorkoutProvider extends ChangeNotifier {
   bool isBodyweight(int exerciseId) =>
       exercises.any((e) => e.id == exerciseId && e.bodyweight);
 
-  /// Load actually moved by a set: added weight plus body weight if the lift
-  /// is a bodyweight one.
+  /// Fraction of body weight that counts as load for [exerciseId]: the
+  /// exercise's bwFactor for bodyweight lifts (1.0 pull-up, 0.64 push-up,
+  /// 0.0 leg raise), 0 for every other lift.
+  double _bodyFraction(int exerciseId) {
+    for (final e in exercises) {
+      if (e.id == exerciseId) return e.bodyweight ? e.bwFactor : 0;
+    }
+    return 0;
+  }
+
+  /// Load actually moved by a set: added weight plus the counted share of
+  /// body weight (matches the SQL in the repository).
   double effectiveWeight(SetLog s) =>
-      s.weight + (isBodyweight(s.exerciseId) ? bodyKg : 0);
+      s.weight + bodyKg * _bodyFraction(s.exerciseId);
 
   /// Saves body weight typed in the display unit (0 clears it) and
   /// recomputes everything that uses it.
@@ -359,6 +370,29 @@ class WorkoutProvider extends ChangeNotifier {
     records = await _repo.personalRecords(bodyKg:bodyKg);
     notifyListeners();
     return true;
+  }
+
+  /// Saves an exercise's muscle tags, equipment and body-weight fraction,
+  /// then refreshes everything that depends on them (the body-weight fraction
+  /// changes volume, records and e1RM).
+  Future<void> setExerciseProfile(
+    Exercise e, {
+    required Equipment equipment,
+    required double bwFactor,
+    required List<Muscle> primary,
+    required List<Muscle> secondary,
+  }) async {
+    await _repo.setExerciseProfile(
+      e.id!,
+      equipment: equipment,
+      bwFactor: bwFactor,
+      primary: primary,
+      secondary: secondary,
+    );
+    exercises = await _repo.getExercises();
+    await _refreshWorkouts();
+    records = await _repo.personalRecords(bodyKg: bodyKg);
+    await loadMetrics(); // notifies listeners
   }
 
   /// Returns false if the exercise has logged sets.

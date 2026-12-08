@@ -16,7 +16,7 @@ Source: `Final_Project_-_Rev_A.pdf` (the owner calls these the "loose" requireme
 | At least TWO of: drawers, tabs, navigation bars, equivalent structures | Done: Drawer (`lib/widgets/app_drawer.dart`) and a TabBar in the Workouts hub. A second TabBar arrives with the Metrics dashboard (Step 7) |
 | Data source (optional, encouraged) | Done: local SQLite |
 | Visually polished, stable, appropriate to show an employer | Ongoing |
-| Code cleanly formatted, readable and FULLY COMMENTED | **Partly done.** Doc comments added to `session_screen`, `dialogs`, `stepper_field`, `settings_screen`, `settings_provider`, `main`, `app_drawer`. Everything else needs the Step 8 pass: doc comment on every class and method, comments on non-obvious logic |
+| Code cleanly formatted, readable and FULLY COMMENTED | **Partly done.** Doc comments added to `session_screen`, `dialogs`, `stepper_field`, `settings_screen`, `settings_provider`, `main`, `app_drawer`. Everything else needs the Step 10 pass: doc comment on every class and method, comments on non-obvious logic |
 
 Submission is three separate items: (1) source code folder, unzipped, as for professional review; (2) screenshots OR a screen recording showing key screens, navigation, functional features and dynamic/interactive elements; (3) a single ZIP containing only the project directory (do NOT zip source and project together). Suggested: run `flutter clean` before zipping to drop `build/` and `.dart_tool/`.
 
@@ -24,16 +24,76 @@ The templates, overload and metrics work goes beyond these requirements. If time
 
 ## Start here (new model or successor)
 - **How the owner wants to work:** step by step. Explain each change. By default, tell the owner what to add/change and let them type it. When the owner says "write up clean files", deliver whole files (never fragments for data-layer code). Update this DEVLOG after each step. The owner is token-limited, so keep replies tight, and **keep enough room to rewrite this DEVLOG; say so before running low.**
+- **Git:** the project is tracked on GitHub. Give the owner the commands at the right moments (see "Git workflow").
 - **The assistant has no Flutter compiler.** Code is written blind; treat everything as untested until the owner confirms. Dart does not check SQL inside strings, so SQL typos only appear at runtime (two already happened). **Never guess repository/model names**: in Step 4 the guessed `createTemplate(t)` and `saveWorkoutAsTemplate` did not match the real `createTemplate(t, sets)` and `createTemplateFromWorkout`. Ask for a `grep -n` of the relevant file first.
 - **The owner's UI files have diverged** from the versions generated in chat (restyled pages, `lib/theme.dart`). Before editing anything in `lib/screens/`, `lib/widgets/` or `main.dart`, ask for the current copy. Match the theme (see "Theme").
 - **Dev machine:** Arch Linux + Hyprland. The Linux desktop target did not open a window (OpenGL context error), so run on the Android emulator (`emulator-5554`, "sdk gphone64 x86 64"). If desktop is ever needed: `GDK_BACKEND=x11` or `LIBGL_ALWAYS_SOFTWARE=1`.
 - **DB code only runs at startup.** Use a full restart, not hot reload (also for new providers and `main.dart` changes). After a schema mistake, clear the app data on the emulator (desktop DB file: `.dart_tool/sqflite_common_ffi/databases/gym_tracker.db`).
 
+## Git workflow (GitHub, added 2026-12-07)
+**For the assistant:** the owner runs all Git commands. Give them as copy-paste blocks with real branch names, commit messages and file names filled in, at these moments without being asked:
+| When | Give |
+|---|---|
+| Starting a roadmap step or fix | Branch |
+| A runnable piece is delivered and the owner confirms it works | Add, commit, push |
+| The whole step is confirmed and the DEVLOG is updated | Merge, delete branch |
+| A milestone is done (end of Step 8, 9, 10; submission) | Tag |
+
+Rules: `main` always runs; one branch per step (`feature/8b-warmup`, `fix/snackbar`, `docs/readme`); commit messages are short and imperative ("Add warm-up flag to set input"); update the DEVLOG before the merge so it ships with the code. Assumes the remote is `origin` and the default branch is `main` (check with `git remote -v` and `git branch`).
+
+**Branch** (from an up-to-date, clean `main`)
+```
+git status
+git switch main
+git pull
+git switch -c feature/8b-warmup
+```
+**Add, commit, push**
+```
+git status
+git diff                      # review changes
+git add -A                    # or: git add path/to/file
+git status                    # check nothing private is staged
+git commit -m "Add warm-up flag to set input"
+git push -u origin feature/8b-warmup    # later pushes: git push
+```
+**Merge and clean up**
+```
+flutter analyze
+flutter test test/metrics_test.dart test/seed_test.dart
+git switch main
+git pull
+git merge --no-ff feature/8b-warmup -m "Merge 8b: warm-up flag"
+git push
+git branch -d feature/8b-warmup
+git push origin --delete feature/8b-warmup
+```
+**Tag** (on `main`, after the merge)
+```
+git tag -a v0.8.0 -m "Step 8: muscles, warm-ups, body weight"
+git push origin v0.8.0
+```
+Tags: `v0.8.0` (Step 8), `v0.9.0` (Step 9), `v1.0.0` (class submission).
+
+**Fixing mistakes**
+```
+git restore path/to/file          # discard uncommitted edits (cannot be undone)
+git restore --staged path/to/file # unstage, keep edits
+git commit --amend                # fix the last commit, only if not pushed
+git revert <hash>                 # undo a pushed commit safely
+git merge --abort                 # back out of a conflicted merge
+git log --oneline --graph --all   # see history
+```
+**Cautions**
+- Never commit backup exports (personal training data), signing keys (`*.jks`, `key.properties`), `build/` or `.dart_tool/`.
+- Do not force-push `main`.
+- Git does not roll back the phone's database. Before running older code (an old branch or tag) after a schema change, back up and expect to clear app data.
+
 ## Product direction (current plan)
 Main menu with three areas plus Settings (Drawer):
 1. **Workouts** (hub with Start / Templates / History tabs)
-  - Start a blank workout per split, or from a saved **template** (planned sets the user ticks off, or edits to the actual weight/reps).
-  - Edit past workouts (date, split, notes, sets). Templates: create, edit, delete; "Save as template" from any past workout.
+- Start a blank workout per split, or from a saved **template** (planned sets the user ticks off, or edits to the actual weight/reps).
+- Edit past workouts (date, split, notes, sets). Templates: create, edit, delete; "Save as template" from any past workout.
 2. **Exercises**: the manager (add / rename / re-split / delete).
 3. **Metrics**: CRM-style dashboard (next sections). The owner wants to spend the most time here.
 4. **Settings**: Units (lb/kg), Appearance (System/Light/Dark), Training (weekly session target, default rep range for NEW exercises), Data (backup export/restore via clipboard). Planned: RIR cap (deferred by the owner, along with all further RIR rules).
@@ -106,14 +166,22 @@ Step by step; each step is small and runnable.
   - [ ] 7c Data tab: all sets table with search/filters/sort, CSV export, session timeline. Update `about_screen.dart` feature list.
     - Note 2026-12-07: `lib/screens/metrics_data_tab.dart` exists in the project (it has a CSV copy snackbar) but this DEVLOG never recorded delivery. Confirm with the owner what it already covers before writing more.
 - [ ] Step 7 - Metrics dashboard UI with a **TabBar** (Overview / Trends / Data): KPI cards, charts, data view.
-- [ ] **Step 8 - Final polish and submission** (the rubric grades this, do not skip): full commenting pass (doc comment on every class/method in all files not yet covered), `dart format .`, `flutter analyze` clean, remove unused code (`copyWorkout`), README with screenshots, app icon, screenshots or screen recording, `flutter clean` before zipping.
+- [ ] **Step 8 - Muscle groups, warm-ups, body weight log** (agreed 2026-12-07, see "Design decisions: Muscle groups / Warm-ups / Body weight log"). Schema v5 holds ALL of it in one migration; the UI lands in pieces:
+  - [x] 8a-data (confirmed 2026-12-07): schema v5 (`exercise_muscles`, `exercises.equipment/bw_factor`, `sets.is_warmup`, `template_sets.is_warmup`, `body_weights`), `lib/muscles.dart`, `lib/data/seed_exercises.dart` (86 exercises: the owner's 43 + 43 starters), `Exercise` model, repository (`getExercises` returns muscle tags, `setExerciseProfile`, backup v5, `bw_factor` in the load maths). `test/seed_test.dart`.
+  - [x] 8a-ui (confirmed 2026-12-07): `lib/screens/exercises_screen.dart` grouped by main muscle with an "Unassigned" group first; tune icon on each row opens `lib/widgets/exercise_profile_sheet.dart` (primary/secondary muscle chips, max 3 secondary, equipment chips, body-weight fraction for bodyweight lifts); a NEW exercise opens the sheet right after the name/split/reps dialog. `WorkoutProvider.setExerciseProfile(...)`; `effectiveWeight` now uses `bwFactor`. `dialogs.dart` and `utils.dart` unchanged (the old dialog builds a fresh `Exercise`, which is why `updateExercise` only writes name/split/reps/bodyweight).
+  - [ ] 8b Warm-up flag: toggle in the set input card, edit dialog and template sets; "W" rows; warm-ups excluded from volume, PRs, e1RM, weekly sets, "Try:" and "Last time". Needs `session_screen.dart`, `template_editor_screen.dart`, `set_log.dart` / `TemplateSet` (add `isWarmup`).
+  - [ ] 8c Body weight log: Body entry on the home screen, estimate flow, remove the Settings body weight field, provider `bodyKg` from the log, `effectiveWeight` uses `bwFactor`.
+  - [ ] 8d Alternatives: "Swap" sheet on an exercise in a live workout or a planned template set, ranked by muscle overlap, filterable by equipment (see Design decisions).
+- [ ] **Step 9 - New metrics** (after Step 8): 9a exercise detail screen (e1RM, top weight, session volume, rep-range PR table, PR timeline); 9b weekly sets per muscle group with a target band (Settings, default 5-20, no on-chart dragging); 9c session duration and day-of-week charts; 9d strength standards (needs body weight).
+- [ ] **Step 10 - Final polish and submission** (was Step 8) (the rubric grades this, do not skip): full commenting pass (doc comment on every class/method in all files not yet covered), `dart format .`, `flutter analyze` clean, remove unused code (`copyWorkout`), README with screenshots, app icon, screenshots or screen recording, `flutter clean` before zipping.
 - [ ] Replace the default `test/widget_test.dart` (references `MyApp`).
 
 ### Known follow-ups
+- **After the v5 data layer (2026-12-07):** (Fixed in 8a-ui: `effectiveWeight` now multiplies body weight by `bwFactor`.) The Edit dialog still only edits name/split/reps/bodyweight; equipment, `bw_factor` and muscles are edited in the tune sheet. Migration re-adds starter exercises that are in the seed but missing from the phone (the owner had deleted Incline Dumbbell Press, Overhead Press, Dips and Triceps Pushdown from the original starters; the seed has Tricep Pushdown): delete any unwanted ones in Exercises. Guessed equipment to check: Tricep Superset (cable), Bottom Half Preacher Curl (dumbbell), Chest Supported Row (dumbbell), Press Around (cable), Glute Ham-Raise (machine).
 - Exercise delete is also blocked by templates; the snackbar in the exercises screen only mentions logged sets.
 - The "Add set N" label and `_prefill` in `session_screen.dart` count planned sets when numbering (cosmetic).
 - `templateSetsFor` in `workout_provider.dart` may still have a leftover `// ASSUMED repo method` comment: delete it if present (the method is confirmed).
-- `copyWorkout()` stays in the repository but is unused by the UI. `copyWorkout` inserts sets without `rir`; irrelevant while unused, but delete it in Step 8.
+- `copyWorkout()` stays in the repository but is unused by the UI. `copyWorkout` inserts sets without `rir`; irrelevant while unused, but delete it in Step 10.
 - Unit and settings preferences are not part of the backup.
 - **Bug fixed 2026-12-07:** `init()` in the provider still had the old 4-hour auto-resume after the first Resume edit; the Unfinished card never got an id. Replaced by the prefs-based `unfinishedWorkoutId`.
 - Backup is clipboard JSON; real files (`share_plus` + `file_picker`) would look more polished for the demo.
@@ -128,7 +196,8 @@ Step by step; each step is small and runnable.
 - [x] Don’t automatically resume an incomplete workout. Ask the user first (done 2026-12-07: Unfinished card with Resume / Discard on the home menu)
 - [x] A setting to control the default step increment (done 2026-12-07: Settings > Training > Weight step, per unit)
 - [x] Decide how to handle body weight exercises (delivered 2026-12-07, awaiting confirmation: see "Bodyweight" under Design decisions)
-- [ ] Fine tune the exercise value list
+- [ ] Fine tune the exercise value list (starter list expanded to 86 on 2026-12-07)
+- [ ] Exercise alternatives when equipment is busy (step 8d)
 - [x] Template naming doesn’t auto capitalize (done 2026-12-07: `textCapitalization.words` on the editor name field; the "Save as template" text dialog in `dialogs.dart` still uses `.sentences`)
 - [x] Change the images (done 2026-12-07: flat blue/off-white art matching `logo.png`; see Changelog)
 - [ ] Add an initial sign in screen to keep track of users.
@@ -142,14 +211,17 @@ Step by step; each step is small and runnable.
 lib/
   main.dart                  app root (ffi init on Linux/Windows, MultiProvider, theme + themeMode)
   theme.dart                 owner's theme (see below)
+  muscles.dart               Muscle + Equipment enums, primary/secondary set weights (1.0 / 0.5)
   utils.dart                 WeightUnit (lb/kg), formatWeight/formatVolume, kSplits, splitIcon
   models/                    exercise, workout, set_log, workout_template (+ TemplateSet)
-  data/app_database.dart     schema, seed exercises, migrations
+  data/app_database.dart     schema, migrations, applySeedTags (muscle tags by exercise name)
+  data/seed_exercises.dart   the 86 starter exercises with muscles, equipment, body-weight fraction
   data/workout_repository.dart  ALL SQL lives here
   state/workout_provider.dart   ChangeNotifier; unit conversion helpers; active workout; templates
   overload.dart              suggestNext(): double-progression suggestion from last session + rep range
   metrics.dart               pure-Dart KPI engine: computeMetrics(sets, period) -> Metrics (unit tested)
   state/settings_provider.dart  theme mode, weekly target, default rep range (shared_preferences)
+  widgets/exercise_profile_sheet.dart  muscles / equipment / body-weight fraction bottom sheet
   widgets/dialogs.dart       confirm / text / exercise / edit-set (stepper) dialogs
   widgets/stepper_field.dart -/+ numeric field shared by session screen and edit-set dialog
   widgets/action_card.dart   shared tappable card (menu + hub)
@@ -164,20 +236,26 @@ Dependencies: `sqflite`, `sqflite_common_ffi` (desktop dev only), `path`, `provi
 ### Theme (`lib/theme.dart`, owner-written)
 Single accent `kAccent` (0xFFE8590C) on neutral surfaces, `kRadius = 14`, `buildTheme(Brightness)` (Material 3, custom card/input/button/dialog/nav themes), plus reusable `SectionHeader(text)` (small uppercase label) and `IconBadge(icon)` (tinted rounded square). New UI should use these and `Theme.of(context).colorScheme` tokens rather than hard-coded colors.
 
-## Schema (version 4)
+## Schema (version 5)
 ```
 exercises(id, name UNIQUE NOCASE, default_split, rep_min INTEGER DEFAULT 8, rep_max INTEGER DEFAULT 12,
-          bodyweight INTEGER NOT NULL DEFAULT 0)
+          bodyweight INTEGER NOT NULL DEFAULT 0, bw_factor REAL NOT NULL DEFAULT 1.0,
+          equipment TEXT NOT NULL DEFAULT 'other')
+exercise_muscles(id, exercise_id -> exercises CASCADE, muscle TEXT, role 'primary'|'secondary',
+                 UNIQUE(exercise_id, muscle))
+body_weights(id, date INTEGER epoch ms, weight_kg REAL)
 workouts(id, date INTEGER epoch ms (start), split_name, notes, ended_at INTEGER NULL)
 sets(id, workout_id -> workouts CASCADE, exercise_id -> exercises RESTRICT,
-     set_number, reps, weight REAL (kg), completed INTEGER DEFAULT 1, rir INTEGER NULL)
+     set_number, reps, weight REAL (kg), completed INTEGER DEFAULT 1, rir INTEGER NULL,
+     is_warmup INTEGER NOT NULL DEFAULT 0)
 templates(id, name UNIQUE NOCASE, split_name, notes)
 template_sets(id, template_id -> templates CASCADE, exercise_id -> exercises RESTRICT,
-              set_number, target_reps, target_weight REAL (kg))
+              set_number, target_reps, target_weight REAL (kg), is_warmup INTEGER NOT NULL DEFAULT 0)
 ```
 Migration v1 -> v2 (`onUpgrade`): `ALTER TABLE sets ADD COLUMN completed ... DEFAULT 1` (all existing sets count as performed) + create the two template tables. Existing user data is preserved.
 Migration v2 -> v3: `ALTER TABLE sets ADD COLUMN rir INTEGER`; `ALTER TABLE exercises ADD COLUMN rep_min/rep_max INTEGER NOT NULL DEFAULT 8/12`. `rir` NULL = not logged.
 Migration v3 -> v4: `ALTER TABLE workouts ADD COLUMN ended_at INTEGER`; `ALTER TABLE exercises ADD COLUMN bodyweight INTEGER NOT NULL DEFAULT 0`; Pull-Up and Dips are flagged `bodyweight = 1`. `ended_at` NULL = in progress or logged before v4 (no duration shown).
+Migration v4 -> v5: adds `exercises.equipment`, `exercises.bw_factor`, `sets.is_warmup`, `template_sets.is_warmup`, creates `exercise_muscles` and `body_weights`, then `AppDatabase.applySeedTags(insertMissing: true)` matches `kSeedExercises` to existing exercises BY NAME: untagged matches get muscles, equipment and `bw_factor` (an existing `bodyweight = 1` is never cleared; name, split and rep range are never changed), missing starters are inserted, custom exercises stay untagged ("Unassigned"). Safe to run twice. Existing sets all stay `is_warmup = 0`. Backup export is `version: 5`; a backup without `exercise_muscles` is tagged from the seed by name after import (nothing new added). The migration was checked in SQLite against the owner's real export (43 exercises -> 87 with one custom, 86 tagged); the Dart itself has not been compiled by the assistant.
 
 ## Design decisions
 - **Double progression** (`lib/overload.dart`): if every completed set of the last session reached `rep_max`, suggest +1 weight step and restart at `rep_min`; otherwise same weight and +1 rep per set, capped at `rep_max`. Weights in the suggestion are kg internally. RIR is not part of the rule yet.
@@ -192,6 +270,13 @@ Migration v3 -> v4: `ALTER TABLE workouts ADD COLUMN ended_at INTEGER`; `ALTER T
 - All SQL lives in `WorkoutRepository`; widgets never touch the database.
 - **Resume rule (changed 2026-12-07):** the in-progress workout id is saved in `shared_preferences` (`active_workout_id`) when a workout starts and cleared on finish, delete and restore. On launch a saved id becomes `WorkoutProvider.unfinishedWorkoutId` (NOT active); `HomeMenu` shows an "Unfinished workout" card with Resume (`resumeUnfinished()`) and Discard (`discardUnfinished()`, confirmed). The old 4-hour rule is gone. Starting a new workout clears `unfinishedWorkoutId`; the old unfinished workout then stays in History as logged.
 - **Bodyweight (2026-12-07):** `exercises.bodyweight = 1` means a set's `weight` is the ADDED load (0 = plain body weight). The lifter's body weight is `WorkoutProvider.bodyKg` (prefs `body_kg`, set in Settings > Training, kg). The repository adds it in SQL (`metricSets/personalRecords/volumeHistory(bodyKg:)`: `weight + CASE WHEN e.bodyweight = 1 THEN bodyKg`), so `lib/metrics.dart` needs no special case. UI: `WorkoutProvider.isBodyweight`, `effectiveWeight(SetLog)`; session shows "BW" / "BW +25 lb", stepper label "Added weight". Overload suggestions work on added weight. `lib/overload.dart` unchanged. Body weight changes recompute history retroactively (no body-weight log). Body weight is not in the backup. Data tab and Records show total load (body + added) for these lifts.
+- **Muscle groups (agreed 2026-12-07):** 11 groups: Chest, Back, Shoulders, Biceps, Triceps, Forearms, Quads, Hamstrings, Glutes, Calves, Abs. Each exercise has 1+ primary muscles (a set counts 1.0 toward each) and up to 3 secondary (0.5 each), constants in `lib/muscles.dart`. Back is one group (traps, rear-delt rows included); rear-delt work (face pulls, reverse pec dec, reverse fly) counts as Shoulders with Back secondary. Deadlift and Sumo Deadlift are tagged Glutes (+ Hamstrings for conventional) primary. `Exercise.primaryMuscles/secondaryMuscles` are filled by the repository, not columns. `updateExercise` writes only name/split/reps/bodyweight; equipment, `bw_factor` and muscles are written by `setExerciseProfile`, so an older dialog can never wipe them.
+- **Splits vs muscles (agreed 2026-12-07):** the split (Push/Pull/Legs) stays a label on a WORKOUT or TEMPLATE (what today is for); muscle group is a property of the EXERCISE. Analytics move from "by split" to "by muscle". `exercises.default_split` stays as the picker filter for now. Later rework: user-defined splits, each a set of muscle groups (also covers the "splits other than PPL" TODO).
+- **Warm-ups (agreed 2026-12-07):** `is_warmup` on sets and template sets. UI: toggle on the input card, edit dialog and template sets; warm-up rows show "W" and are dimmed; working sets are numbered 1, 2, 3 on their own (display only, `set_number` still orders everything). Warm-ups are excluded from volume, PRs, e1RM, weekly muscle sets, progression type, the "Try:" suggestion and "Last time", but stay visible in History and the Data tab. Existing sets migrate as working sets; the owner flags old ramp-ups once in History.
+- **Body weight (updated 2026-12-07, supersedes the "Bodyweight" bullet below where they differ):** `bw_factor` per exercise is the fraction of body weight counted as load: 1.0 pull-ups, chin-ups, dips; 0.64 push-ups (about 64% of body weight is pushed in a standard push-up); 0.5 inverted rows (rough); 0.0 for hanging leg raise, crunch, ab wheel and back extension, where body weight is not a useful load (they still show "BW" and log added weight only). SQL load = `weight + bodyKg * bw_factor` for `bodyweight = 1` lifts. Many apps count only the added load; this app counts effective load so e1RM and strength standards are comparable.
+- **Body weight log (agreed 2026-12-07, UI in step 8c):** new `body_weights` table; a Body entry on the home screen (not asked on every workout). Bodyweight lifts ALWAYS use the NEWEST entry (retroactive, like today). With no entries the user is asked once for an ESTIMATE: it is not logged, it is stored as the default and used until a real weight is logged. If they skip the prompt it is not shown again and bodyweight lifts count added load only. The Settings body weight field and `body_kg` pref are removed (owner will re-enter after the update); body weights are included in the backup.
+- **Weekly sets per muscle (agreed 2026-12-07):** target band default 5-20 sets per muscle per week, adjustable only in Settings (min and max). Secondary muscles count 0.5 per set; warm-ups excluded. Per-muscle bands and an on-chart drag handle are possible later.
+- **Alternatives (agreed 2026-12-07, step 8d):** when a machine is busy, an exercise (live workout) or planned template set offers a "Swap" list of exercises that train the same muscles, using weighted overlap of the muscle tags (sum of the smaller weights / sum of the larger), requiring a shared primary muscle, previously-logged exercises first, with equipment filter chips (default: hide the original's equipment, e.g. no cable). Open: what a swap does to planned sets (keep reps, clear weights?).
 - **Timer (2026-12-07):** `Workout.endedAt` is set by `finishWorkout`; `Workout.duration` is null without an end time. Elapsed time on the live session is `_ElapsedTimer` (1 s ticker). Editing a workout's date in History shifts `ended_at` by the same amount so the duration is kept. Duration is not yet a Metrics KPI.
 - **Weight step (2026-12-07):** `WorkoutProvider.weightStep` = user's choice per unit (`_steps`, prefs keys `step_lb` / `step_kg`), default 5 lb / 2.5 kg. Choices come from `WorkoutProvider.stepChoices(unit)` (lb 1/2.5/5/10, kg 0.5/1/2.5/5). All +/- buttons and the overload suggestion read `weightStep`.
 - Dismissible gotcha: lists are updated before the async delete finishes so a swiped row leaves the tree in the same frame.
@@ -211,7 +296,7 @@ Migration v3 -> v4: `ALTER TABLE workouts ADD COLUMN ended_at INTEGER`; `ALTER T
 - **Persistence:** local SQLite, no backend.
 
 ## Future ideas
-Rest timer; duration tracking; body-weight log; goals per lift; muscle-group tagging for per-muscle weekly volume; deload/mesocycle tracking; real file export/import; optional sync (self-hosted backend or Google Drive).
+Rest timer; goals per lift; per-muscle target bands; user-defined splits built from muscle groups; deload/mesocycle tracking; muscle body diagram (skipped: large effort); real file export/import; optional sync (self-hosted backend or Google Drive).
 
 ## Changelog
 - 2026-11-23: Plan; per-set data model with `exercises` table; models, DB helper, repository; full UI; lb/kg preference with kg storage; desktop ffi fix.
@@ -230,3 +315,7 @@ Rest timer; duration tracking; body-weight log; goals per lift; muscle-group tag
 - 2026-12-02: Step 7b delivered: Trends tab (weekly volume bars, e1RM line, calendar heatmap).
 - 2026-12-07: New flat art (blue `#30A9DE` / off-white `#EDEAE9` + darker `#2797C8`, matching `logo.png`, no text): `home_header.jpg` (barbell on circle), `about_hero.jpg` (rising bars), `empty_state.png` (transparent). The home banner still overlays white text on the left of `home_header.jpg`; check legibility. Improvements batch 2: snackbar duration and `persist: false`, template name capitalisation. Batch 1: unfinished-workout prompt (provider fields/methods + `HomeMenu` card), confirmed working. Batch 3: weight step setting, confirmed working.
 - 2026-12-07 (later): Schema v4: `ended_at` + `bodyweight`. Live workout timer and durations. Bodyweight exercises (dialog switch, Settings body weight, BW display, load maths in SQL). Metrics wording de-jargoned. Provider `init()` resume bug fixed. All awaiting confirmation. Next: Step 8 (commenting pass, analyze, README, screenshots); 7c Data tab status to confirm (`metrics_data_tab.dart` exists with search/filters/sort/CSV/timeline, `about_screen.dart` list updated for the new labels).
+- 2026-12-07 (planning): Agreed with the owner: muscle groups (primary 1.0 / secondary 0.5), warm-up flag, dated body weight log with estimate flow, bodyweight fractions, weekly sets per muscle with a 5-20 band in Settings, exercise detail screen, duration and day-of-week charts, strength standards, alternatives when equipment is busy. Roadmap: Step 8 (muscles, warm-ups, body weight), Step 9 (new metrics), Step 10 (final polish, was Step 8).
+- 2026-12-07 (8a-ui): Exercises screen grouped by muscle, profile bottom sheet, provider `setExerciseProfile`, `effectiveWeight` uses `bwFactor`. Awaiting confirmation.
+- 2026-12-07 (8a-data): Schema v5 + seed list (86 exercises, owner's 43 verbatim), `muscles.dart`, `Exercise` model, repository changes, backup v5, `test/seed_test.dart`. Migration logic verified in SQLite against the owner's export. Awaiting confirmation (`flutter test test/seed_test.dart`, then a full restart; the phone DB migrates in place, back up first from Settings > Data).
+- 2026-12-07: Owner confirmed 8a (data and UI) works. Project now tracked on GitHub; added "Git workflow". Next: 8b warm-up flag (needs current `session_screen.dart` and `template_editor_screen.dart`).

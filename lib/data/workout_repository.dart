@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../metrics.dart';
 import '../models/exercise.dart';
+import '../muscles.dart';
 import '../models/set_log.dart';
 import '../models/workout.dart';
 import '../models/workout_template.dart';
@@ -36,6 +37,7 @@ class WorkoutRepository {
 
   // ---------------------------------------------------------------- exercises
 
+  /// Exercises A to Z, each with its muscle tags attached.
   Future<List<Exercise>> getExercises({String? split}) async {
     final db = await _db;
     final rows = await db.query(
@@ -44,19 +46,106 @@ class WorkoutRepository {
       whereArgs: split == null ? null : [split],
       orderBy: 'name COLLATE NOCASE',
     );
-    return rows.map(Exercise.fromMap).toList();
+    final primary = <int, List<Muscle>>{};
+    final secondary = <int, List<Muscle>>{};
+    final tagRows = await db.query('exercise_muscles', orderBy: 'id');
+    for (final r in tagRows) {
+      final m = Muscle.fromName(r['muscle'] as String?);
+      if (m == null) continue;
+      final target = r['role'] == 'primary' ? primary : secondary;
+      (target[r['exercise_id'] as int] ??= []).add(m);
+    }
+    return rows.map((r) {
+      final e = Exercise.fromMap(r);
+      return e.copyWith(
+        primaryMuscles: primary[e.id] ?? const <Muscle>[],
+        secondaryMuscles: secondary[e.id] ?? const <Muscle>[],
+      );
+    }).toList();
+  }
+
+  /// Replaces an exercise's muscle tags. A muscle listed as primary is never
+  /// also stored as secondary.
+  Future<void> _writeMuscles(
+    DatabaseExecutor db,
+    int exerciseId,
+    List<Muscle> primary,
+    List<Muscle> secondary,
+  ) async {
+    await db.delete(
+      'exercise_muscles',
+      where: 'exercise_id = ?',
+      whereArgs: [exerciseId],
+    );
+    final seen = <Muscle>{};
+    for (final m in primary) {
+      if (!seen.add(m)) continue;
+      await db.insert('exercise_muscles', {
+        'exercise_id': exerciseId,
+        'muscle': m.name,
+        'role': 'primary',
+      });
+    }
+    for (final m in secondary) {
+      if (!seen.add(m)) continue;
+      await db.insert('exercise_muscles', {
+        'exercise_id': exerciseId,
+        'muscle': m.name,
+        'role': 'secondary',
+      });
+    }
   }
 
   /// Returns the new id. Throws a DatabaseException if the name already exists
-  /// (case-insensitive), which the UI can surface as "already exists".
+  /// (case-insensitive), which the UI can surface as "already exists". Muscle
+  /// tags on [e] (if any) are saved too.
   Future<int> addExercise(Exercise e) async {
     final db = await _db;
-    return db.insert('exercises', e.toMap()..remove('id'));
+    return db.transaction((txn) async {
+      final id = await txn.insert('exercises', e.toMap()..remove('id'));
+      await _writeMuscles(txn, id, e.primaryMuscles, e.secondaryMuscles);
+      return id;
+    });
   }
 
+  /// Saves name, split, rep range and the bodyweight flag. It deliberately
+  /// does NOT touch equipment, body-weight fraction or muscle tags: use
+  /// [setExerciseProfile] for those, so editing an exercise from a screen
+  /// that does not know about them can never wipe them.
   Future<void> updateExercise(Exercise e) async {
     final db = await _db;
-    await db.update('exercises', e.toMap(), where: 'id = ?', whereArgs: [e.id]);
+    await db.update(
+      'exercises',
+      {
+        'name': e.name,
+        'default_split': e.defaultSplit,
+        'rep_min': e.repMin,
+        'rep_max': e.repMax,
+        'bodyweight': e.bodyweight ? 1 : 0,
+      },
+      where: 'id = ?',
+      whereArgs: [e.id],
+    );
+  }
+
+  /// Saves equipment, body-weight fraction and muscle tags for one exercise.
+  Future<void> setExerciseProfile(
+    int id, {
+    required Equipment equipment,
+    required double bwFactor,
+    required List<Muscle> primary,
+    required List<Muscle> secondary,
+  }) async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      await txn.update(
+        'exercises',
+        {'equipment': equipment.name, 'bw_factor': bwFactor},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      await _writeMuscles(txn, id, primary, secondary);
+    });
   }
 
   /// Returns false if the exercise is referenced by logged sets or by a
@@ -260,10 +349,11 @@ class WorkoutRepository {
   /// [bodyKg] is the lifter's body weight in kg, added to bodyweight lifts.
   Future<List<PersonalRecord>> personalRecords({double bodyKg = 0}) async {
     final db = await _db;
-    // Bodyweight lifts store only the added load; add body weight to get the
-    // load actually moved. bodyKg is a double, so inlining it is safe.
+    // Bodyweight lifts store only the added load; add body weight x the
+    // exercise's bw_factor to get the load actually moved. bodyKg is a double,
+    // so inlining it is safe.
     final load =
-        '(s.weight + CASE WHEN e.bodyweight = 1 THEN $bodyKg ELSE 0 END)';
+        '(s.weight + CASE WHEN e.bodyweight = 1 THEN $bodyKg * e.bw_factor ELSE 0 END)';
     final rows = await db.rawQuery('''
       SELECT e.id AS exercise_id, e.name AS exercise_name,
              MAX($load) AS max_weight,
@@ -292,10 +382,11 @@ class WorkoutRepository {
     double bodyKg = 0,
   }) async {
     final db = await _db;
-    // Bodyweight lifts store only the added load; add body weight to get the
-    // load actually moved. bodyKg is a double, so inlining it is safe.
+    // Bodyweight lifts store only the added load; add body weight x the
+    // exercise's bw_factor to get the load actually moved. bodyKg is a double,
+    // so inlining it is safe.
     final load =
-        '(s.weight + CASE WHEN e.bodyweight = 1 THEN $bodyKg ELSE 0 END)';
+        '(s.weight + CASE WHEN e.bodyweight = 1 THEN $bodyKg * e.bw_factor ELSE 0 END)';
     final rows = await db.rawQuery(
       '''
       SELECT w.date AS date, SUM($load * s.reps) AS volume
@@ -324,10 +415,11 @@ class WorkoutRepository {
   /// includes [bodyKg], so the metrics engine needs no special case.
   Future<List<MetricSet>> metricSets({double bodyKg = 0}) async {
     final db = await _db;
-    // Bodyweight lifts store only the added load; add body weight to get the
-    // load actually moved. bodyKg is a double, so inlining it is safe.
+    // Bodyweight lifts store only the added load; add body weight x the
+    // exercise's bw_factor to get the load actually moved. bodyKg is a double,
+    // so inlining it is safe.
     final load =
-        '(s.weight + CASE WHEN e.bodyweight = 1 THEN $bodyKg ELSE 0 END)';
+        '(s.weight + CASE WHEN e.bodyweight = 1 THEN $bodyKg * e.bw_factor ELSE 0 END)';
     final rows = await db.rawQuery('''
       SELECT s.workout_id, w.date, w.split_name, s.exercise_id,
              e.name AS exercise_name, s.set_number, s.reps,
@@ -507,19 +599,23 @@ class WorkoutRepository {
   Future<Map<String, Object?>> exportData() async {
     final db = await _db;
     return {
-      'version': 4,
+      'version': 5,
       'exportedAt': DateTime.now().toIso8601String(),
       'exercises': await db.query('exercises'),
+      'exercise_muscles': await db.query('exercise_muscles'),
       'workouts': await db.query('workouts'),
       'sets': await db.query('sets'),
       'templates': await db.query('templates'),
       'template_sets': await db.query('template_sets'),
+      'body_weights': await db.query('body_weights'),
     };
   }
 
   /// Replaces ALL existing data with the backup. Runs in one transaction, so a
   /// bad file leaves the current data untouched. Version 1 backups (no
-  /// templates, no completed column) still import.
+  /// templates, no completed column) still import. Backups from before
+  /// version 5 have no muscle tags, so they are tagged from the seed list by
+  /// exercise name afterwards.
   Future<void> importData(Map<String, Object?> data) async {
     final db = await _db;
     await db.transaction((txn) async {
@@ -528,20 +624,29 @@ class WorkoutRepository {
       await txn.delete('templates');
       await txn.delete('sets');
       await txn.delete('workouts');
+      await txn.delete('exercise_muscles');
       await txn.delete('exercises');
+      await txn.delete('body_weights');
       // Parents before children.
       for (final table in [
         'exercises',
+        'exercise_muscles',
         'workouts',
         'sets',
         'templates',
         'template_sets',
+        'body_weights',
       ]) {
         final rows = (data[table] as List? ?? const [])
             .cast<Map<String, Object?>>();
         for (final row in rows) {
           await txn.insert(table, row);
         }
+      }
+      // A backup from before version 5 has no muscle tags: tag its exercises
+      // from the seed list by name (nothing new is added).
+      if (data['exercise_muscles'] == null) {
+        await AppDatabase.applySeedTags(txn, insertMissing: false);
       }
     });
   }
