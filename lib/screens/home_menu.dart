@@ -7,7 +7,9 @@ import '../state/workout_provider.dart';
 import '../theme.dart';
 import '../widgets/action_card.dart';
 import '../widgets/app_drawer.dart';
+import '../widgets/body_estimate_dialog.dart';
 import 'about_screen.dart';
+import 'body_screen.dart';
 import 'exercises_screen.dart';
 import 'metrics_screen.dart';
 import 'session_screen.dart';
@@ -21,8 +23,32 @@ import 'settings_screen.dart';
 /// - Workouts -> [WorkoutsHub] (Start / Templates / History tabs)
 /// - Exercises -> [ExercisesScreen]
 /// - Metrics -> [MetricsScreen] (Overview / Trends / Data dashboard)
-class HomeMenu extends StatelessWidget {
+///
+/// The Body card opens [BodyScreen] (the body weight log). It is stateful so
+/// the one-time body weight estimate question is only opened once.
+class HomeMenu extends StatefulWidget {
   const HomeMenu({super.key});
+
+  @override
+  State<HomeMenu> createState() => _HomeMenuState();
+}
+
+class _HomeMenuState extends State<HomeMenu> {
+  /// Set as soon as the estimate dialog is scheduled, so rebuilds don't
+  /// stack a second one.
+  bool _askingEstimate = false;
+
+  /// Asks for a body weight estimate and saves the answer (or the skip).
+  Future<void> _askEstimate() async {
+    // Don't open on top of another screen; try again on a later build.
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) {
+      _askingEstimate = false;
+      return;
+    }
+    final p = context.read<WorkoutProvider>();
+    final value = await showBodyEstimateDialog(context, unitLabel: p.unitLabel);
+    await p.answerBodyEstimate(value);
+  }
 
   /// Pushes [page] on top of the menu.
   void _open(BuildContext context, Widget page) {
@@ -73,6 +99,12 @@ class HomeMenu extends StatelessWidget {
           ),
         ),
       );
+    }
+
+    // Nothing logged and never asked: ask once, after this frame is drawn.
+    if (p.needsBodyEstimate && !_askingEstimate) {
+      _askingEstimate = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _askEstimate());
     }
 
     // The in-progress workout (if any) and the most recent one, for the
@@ -152,7 +184,7 @@ class HomeMenu extends StatelessWidget {
               icon: Icons.play_arrow_rounded,
               title: 'Resume ${active.splitName} workout',
               subtitle:
-                  '${p.summaries[active.id]?.setCount ?? 0} sets logged · started ${DateFormat.jm().format(active.date)}',
+              '${p.summaries[active.id]?.setCount ?? 0} sets logged · started ${DateFormat.jm().format(active.date)}',
               highlight: true,
               onTap: () => _open(
                 context,
@@ -182,6 +214,16 @@ class HomeMenu extends StatelessWidget {
             title: 'Metrics',
             subtitle: 'Progress, trends and records',
             onTap: () => _open(context, const MetricsScreen()),
+          ),
+          const SizedBox(height: 12),
+          ActionCard(
+            icon: Icons.monitor_weight_outlined,
+            title: 'Weight',
+            subtitle: p.bodyKg == 0
+                ? 'Log your body weight'
+                : '${p.bodyWeights.isEmpty ? 'Estimate: ' : ''}'
+                '${p.fmtWeight(p.bodyKg)} ${p.unitLabel}',
+            onTap: () => _open(context, const BodyScreen()),
           ),
         ],
       ),

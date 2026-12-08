@@ -2,6 +2,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../metrics.dart';
+import '../models/body_weight.dart';
 import '../models/exercise.dart';
 import '../muscles.dart';
 import '../models/set_log.dart';
@@ -600,6 +601,38 @@ class WorkoutRepository {
       }
       return workoutId;
     });
+  }
+
+  // -------------------------------------------------------------- body weight
+
+  /// The whole body weight log, newest first.
+  Future<List<BodyWeight>> getBodyWeights() async {
+    final db = await _db;
+    final rows = await db.query('body_weights', orderBy: 'date DESC, id DESC');
+    return rows.map(BodyWeight.fromMap).toList();
+  }
+
+  /// Returns the new entry's id.
+  Future<int> addBodyWeight(BodyWeight entry) async {
+    final db = await _db;
+    return db.insert('body_weights', entry.toMap()..remove('id'));
+  }
+
+  /// Saves a changed weight or date.
+  Future<void> updateBodyWeight(BodyWeight entry) async {
+    final db = await _db;
+    await db.update(
+      'body_weights',
+      entry.toMap(),
+      where: 'id = ?',
+      whereArgs: [entry.id],
+    );
+  }
+
+  /// Removes one entry from the log.
+  Future<void> deleteBodyWeight(int id) async {
+    final db = await _db;
+    await db.delete('body_weights', where: 'id = ?', whereArgs: [id]);
   }
 
   // ---------------------------------------------------------- export / import

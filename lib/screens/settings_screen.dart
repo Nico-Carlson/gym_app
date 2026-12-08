@@ -34,14 +34,14 @@ class SettingsScreen extends StatelessWidget {
 
   /// A list row with a title, subtitle and -/+ buttons around the value.
   Widget _stepperTile(
-    BuildContext context, {
-    required String title,
-    required String subtitle,
-    required int value,
-    required int min,
-    required int max,
-    required ValueChanged<int> onChanged,
-  }) {
+      BuildContext context, {
+        required String title,
+        required String subtitle,
+        required int value,
+        required int min,
+        required int max,
+        required ValueChanged<int> onChanged,
+      }) {
     return ListTile(
       title: Text(title),
       subtitle: Text(subtitle),
@@ -96,7 +96,7 @@ class SettingsScreen extends StatelessWidget {
       context,
       title: 'Restore backup?',
       message:
-          'This replaces ALL current data with the backup on your clipboard.',
+      'This replaces ALL current data with the backup on your clipboard.',
       confirmLabel: 'Restore',
     );
     if (!ok || !context.mounted) return;
@@ -144,7 +144,7 @@ class SettingsScreen extends StatelessWidget {
           _hint(
             context,
             'Weights are always stored in kilograms, so switching never '
-            'changes your data.',
+                'changes your data.',
           ),
 
           // ------------------------------------------------------- appearance
@@ -195,25 +195,6 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           ListTile(
-            title: const Text('Body weight'),
-            subtitle: const Text('Added to pull-ups, dips and other bodyweight lifts'),
-            trailing: Text(
-              workout.bodyKg == 0
-                  ? 'Not set'
-                  : '${workout.fmtWeight(workout.bodyKg)} ${workout.unitLabel}',
-            ),
-            onTap: () async {
-              final v = await showNumberDialog(
-                context,
-                title: 'Body weight',
-                initial: workout.bodyKg == 0 ? '' : workout.fmtWeight(workout.bodyKg),
-                suffix: workout.unitLabel,
-              );
-              if (v == null || !context.mounted) return;
-              await context.read<WorkoutProvider>().setBodyWeight(v);
-            },
-          ),
-          ListTile(
             title: const Text('Weekly session target'),
             subtitle: const Text('Sessions per week you aim for'),
             trailing: Row(
@@ -223,8 +204,8 @@ class SettingsScreen extends StatelessWidget {
                   tooltip: 'Fewer sessions',
                   onPressed: target > SettingsProvider.minWeeklyTarget
                       ? () => context.read<SettingsProvider>().setWeeklyTarget(
-                          target - 1,
-                        )
+                    target - 1,
+                  )
                       : null,
                   icon: const Icon(Icons.remove),
                 ),
@@ -240,8 +221,8 @@ class SettingsScreen extends StatelessWidget {
                   tooltip: 'More sessions',
                   onPressed: target < SettingsProvider.maxWeeklyTarget
                       ? () => context.read<SettingsProvider>().setWeeklyTarget(
-                          target + 1,
-                        )
+                    target + 1,
+                  )
                       : null,
                   icon: const Icon(Icons.add),
                 ),
@@ -275,7 +256,7 @@ class SettingsScreen extends StatelessWidget {
           _hint(
             context,
             'Only applies when you create an exercise. Existing exercises '
-            'keep their own range.',
+                'keep their own range.',
           ),
 
           // ------------------------------------------------------------- data
@@ -283,7 +264,7 @@ class SettingsScreen extends StatelessWidget {
           ListTile(
             leading: const Icon(Icons.upload_outlined),
             title: const Text('Copy backup to clipboard'),
-            subtitle: const Text('Exercises, workouts, sets and templates'),
+            subtitle: const Text('Exercises, workouts, templates and body weight'),
             onTap: () => _export(context),
           ),
           ListTile(
