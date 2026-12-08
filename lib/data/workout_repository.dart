@@ -1,6 +1,7 @@
 // lib/data/workout_repository.dart
 import 'package:sqflite/sqflite.dart';
 
+import '../alternatives.dart';
 import '../metrics.dart';
 import '../models/body_weight.dart';
 import '../models/exercise.dart';
@@ -316,6 +317,44 @@ class WorkoutRepository {
       [workoutId],
     );
     return rows.map(SetLog.fromMap).toList();
+  }
+
+  /// Moves a workout's unticked sets from one exercise to another. Reps are
+  /// kept; weights come from [lastWeights] (see [swapWeights]). Completed sets
+  /// stay with the original exercise.
+  Future<void> swapPlannedSets({
+    required int workoutId,
+    required int fromId,
+    required int toId,
+    required List<double> lastWeights,
+  }) async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      final planned = await txn.query(
+        'sets',
+        where: 'workout_id = ? AND exercise_id = ? AND completed = 0',
+        whereArgs: [workoutId, fromId],
+        orderBy: 'id',
+      );
+      final r = await txn.rawQuery(
+        'SELECT COALESCE(MAX(set_number), 0) + 1 AS next '
+            'FROM sets WHERE workout_id = ? AND exercise_id = ?',
+        [workoutId, toId],
+      );
+      var next = r.first['next'] as int;
+      final weights = swapWeights(
+        [for (final s in planned) s['is_warmup'] == 1],
+        lastWeights,
+      );
+      for (var i = 0; i < planned.length; i++) {
+        await txn.update(
+          'sets',
+          {'exercise_id': toId, 'set_number': next++, 'weight': weights[i]},
+          where: 'id = ?',
+          whereArgs: [planned[i]['id']],
+        );
+      }
+    });
   }
 
   // ------------------------------------------------------ progressive overload
