@@ -1,0 +1,548 @@
+// lib/data/workout_repository.dart
+import 'package:sqflite/sqflite.dart';
+
+import '../metrics.dart';
+import '../models/exercise.dart';
+import '../models/set_log.dart';
+import '../models/workout.dart';
+import '../models/workout_template.dart';
+import 'app_database.dart';
+
+class PersonalRecord {
+  final int exerciseId;
+  final String exerciseName;
+  final double maxWeight;
+  final double bestEstimated1RM;
+
+  const PersonalRecord({
+    required this.exerciseId,
+    required this.exerciseName,
+    required this.maxWeight,
+    required this.bestEstimated1RM,
+  });
+}
+
+/// All database access lives here so widgets never touch SQL.
+///
+/// Rule: anything that measures performance (records, volume, "last time")
+/// only counts sets with completed = 1. Planned template sets are completed = 0
+/// until the user ticks them off.
+class WorkoutRepository {
+  WorkoutRepository({AppDatabase? database})
+    : _appDb = database ?? AppDatabase.instance;
+
+  final AppDatabase _appDb;
+  Future<Database> get _db => _appDb.database;
+
+  // ---------------------------------------------------------------- exercises
+
+  Future<List<Exercise>> getExercises({String? split}) async {
+    final db = await _db;
+    final rows = await db.query(
+      'exercises',
+      where: split == null ? null : 'default_split = ?',
+      whereArgs: split == null ? null : [split],
+      orderBy: 'name COLLATE NOCASE',
+    );
+    return rows.map(Exercise.fromMap).toList();
+  }
+
+  /// Returns the new id. Throws a DatabaseException if the name already exists
+  /// (case-insensitive), which the UI can surface as "already exists".
+  Future<int> addExercise(Exercise e) async {
+    final db = await _db;
+    return db.insert('exercises', e.toMap()..remove('id'));
+  }
+
+  Future<void> updateExercise(Exercise e) async {
+    final db = await _db;
+    await db.update('exercises', e.toMap(), where: 'id = ?', whereArgs: [e.id]);
+  }
+
+  /// Returns false if the exercise is referenced by logged sets or by a
+  /// template (RESTRICT).
+  Future<bool> deleteExercise(int id) async {
+    final db = await _db;
+    try {
+      await db.delete('exercises', where: 'id = ?', whereArgs: [id]);
+      return true;
+    } on DatabaseException {
+      return false;
+    }
+  }
+
+  // ----------------------------------------------------------------- workouts
+
+  Future<int> createWorkout(Workout w) async {
+    final db = await _db;
+    return db.insert('workouts', w.toMap()..remove('id'));
+  }
+
+  Future<void> updateWorkout(Workout w) async {
+    final db = await _db;
+    await db.update('workouts', w.toMap(), where: 'id = ?', whereArgs: [w.id]);
+  }
+
+  /// Sets are removed too (ON DELETE CASCADE).
+  Future<void> deleteWorkout(int id) async {
+    final db = await _db;
+    await db.delete('workouts', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<Workout?> getWorkout(int id) async {
+    final db = await _db;
+    final rows = await db.query('workouts', where: 'id = ?', whereArgs: [id]);
+    return rows.isEmpty ? null : Workout.fromMap(rows.first);
+  }
+
+  /// Newest first. For the history screen.
+  Future<List<Workout>> getWorkouts({int? limit}) async {
+    final db = await _db;
+    final rows = await db.query(
+      'workouts',
+      orderBy: 'date DESC, id DESC',
+      limit: limit,
+    );
+    return rows.map(Workout.fromMap).toList();
+  }
+
+  /// Duplicates a past workout (same split and completed sets) dated now.
+  /// Returns the new workout id. Kept for completeness; the UI uses templates.
+  Future<int> copyWorkout(int sourceId) async {
+    final db = await _db;
+    return db.transaction((txn) async {
+      final src = await txn.query(
+        'workouts',
+        where: 'id = ?',
+        whereArgs: [sourceId],
+      );
+      if (src.isEmpty) throw StateError('Workout $sourceId not found');
+      final original = Workout.fromMap(src.first);
+
+      final newId = await txn.insert('workouts', {
+        'date': DateTime.now().millisecondsSinceEpoch,
+        'split_name': original.splitName,
+        'notes': null,
+      });
+
+      final sets = await txn.query(
+        'sets',
+        where: 'workout_id = ? AND completed = 1',
+        whereArgs: [sourceId],
+        orderBy: 'id',
+      );
+      for (final s in sets) {
+        await txn.insert('sets', {
+          'workout_id': newId,
+          'exercise_id': s['exercise_id'],
+          'set_number': s['set_number'],
+          'reps': s['reps'],
+          'weight': s['weight'],
+          'completed': 1,
+        });
+      }
+      return newId;
+    });
+  }
+
+  // --------------------------------------------------------------------- sets
+
+  /// Appends a set to the exercise within a workout, auto-numbering it.
+  /// [rir] is the optional reps in reserve.
+  Future<int> addSet({
+    required int workoutId,
+    required int exerciseId,
+    required int reps,
+    required double weight,
+    bool completed = true,
+    int? rir,
+  }) async {
+    final db = await _db;
+    return db.transaction((txn) async {
+      final r = await txn.rawQuery(
+        'SELECT COALESCE(MAX(set_number), 0) + 1 AS next '
+        'FROM sets WHERE workout_id = ? AND exercise_id = ?',
+        [workoutId, exerciseId],
+      );
+      final next = r.first['next'] as int;
+      return txn.insert('sets', {
+        'workout_id': workoutId,
+        'exercise_id': exerciseId,
+        'set_number': next,
+        'reps': reps,
+        'weight': weight,
+        'completed': completed ? 1 : 0,
+        'rir': rir,
+      });
+    });
+  }
+
+  /// Also used to tick a planned set off: pass a copy with completed: true.
+  Future<void> updateSet(SetLog s) async {
+    final db = await _db;
+    await db.update('sets', s.toMap(), where: 'id = ?', whereArgs: [s.id]);
+  }
+
+  Future<void> deleteSet(int id) async {
+    final db = await _db;
+    await db.delete('sets', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Re-insert a deleted set (for the undo snackbar).
+  Future<int> restoreSet(SetLog s) async {
+    final db = await _db;
+    return db.insert('sets', s.toMap()..remove('id'));
+  }
+
+  /// Removes planned sets that were never ticked off (used when finishing a
+  /// workout that was started from a template).
+  Future<void> deleteIncompleteSets(int workoutId) async {
+    final db = await _db;
+    await db.delete(
+      'sets',
+      where: 'workout_id = ? AND completed = 0',
+      whereArgs: [workoutId],
+    );
+  }
+
+  /// All sets of a workout, planned and completed, in entry order. Pass
+  /// [onlyCompleted] for statistics.
+  Future<List<SetLog>> getSetsForWorkout(
+    int workoutId, {
+    bool onlyCompleted = false,
+  }) async {
+    final db = await _db;
+    final filter = onlyCompleted ? 'AND s.completed = 1' : '';
+    final rows = await db.rawQuery(
+      '''
+      SELECT s.*, e.name AS exercise_name
+      FROM sets s JOIN exercises e ON e.id = s.exercise_id
+      WHERE s.workout_id = ? $filter
+      ORDER BY s.id
+    ''',
+      [workoutId],
+    );
+    return rows.map(SetLog.fromMap).toList();
+  }
+
+  // ------------------------------------------------------ progressive overload
+
+  /// Completed sets from the most recent earlier session that included this
+  /// exercise. Powers the "Last: 135 x 8, 135 x 8, 135 x 6" hint.
+  Future<List<SetLog>> lastSessionSets(
+    int exerciseId, {
+    int? excludeWorkoutId,
+  }) async {
+    final db = await _db;
+    final exclude = excludeWorkoutId == null ? '' : 'AND w.id != ?';
+    final args = <Object>[
+      exerciseId,
+      exerciseId,
+      ?excludeWorkoutId,
+    ];
+    final rows = await db.rawQuery('''
+      SELECT s.*, e.name AS exercise_name
+      FROM sets s JOIN exercises e ON e.id = s.exercise_id
+      WHERE s.exercise_id = ? AND s.completed = 1
+        AND s.workout_id = (
+          SELECT w.id FROM workouts w
+          JOIN sets s2 ON s2.workout_id = w.id
+          WHERE s2.exercise_id = ? AND s2.completed = 1 $exclude
+          ORDER BY w.date DESC, w.id DESC
+          LIMIT 1
+        )
+      ORDER BY s.set_number
+    ''', args);
+    return rows.map(SetLog.fromMap).toList();
+  }
+
+  /// Heaviest weight and best estimated 1RM per exercise (completed sets only).
+  /// [bodyKg] is the lifter's body weight in kg, added to bodyweight lifts.
+  Future<List<PersonalRecord>> personalRecords({double bodyKg = 0}) async {
+    final db = await _db;
+    // Bodyweight lifts store only the added load; add body weight to get the
+    // load actually moved. bodyKg is a double, so inlining it is safe.
+    final load =
+        '(s.weight + CASE WHEN e.bodyweight = 1 THEN $bodyKg ELSE 0 END)';
+    final rows = await db.rawQuery('''
+      SELECT e.id AS exercise_id, e.name AS exercise_name,
+             MAX($load) AS max_weight,
+             MAX(CASE WHEN s.reps <= 1 THEN $load
+                      ELSE $load * (1 + s.reps / 30.0) END) AS best_1rm
+      FROM sets s JOIN exercises e ON e.id = s.exercise_id
+      WHERE s.completed = 1
+      GROUP BY e.id
+      ORDER BY e.name COLLATE NOCASE
+    ''');
+    return rows
+        .map(
+          (r) => PersonalRecord(
+            exerciseId: r['exercise_id'] as int,
+            exerciseName: r['exercise_name'] as String,
+            maxWeight: (r['max_weight'] as num).toDouble(),
+            bestEstimated1RM: (r['best_1rm'] as num).toDouble(),
+          ),
+        )
+        .toList();
+  }
+
+  /// Total volume (weight x reps) per workout for one exercise, oldest first.
+  Future<List<({DateTime date, double volume})>> volumeHistory(
+    int exerciseId, {
+    double bodyKg = 0,
+  }) async {
+    final db = await _db;
+    // Bodyweight lifts store only the added load; add body weight to get the
+    // load actually moved. bodyKg is a double, so inlining it is safe.
+    final load =
+        '(s.weight + CASE WHEN e.bodyweight = 1 THEN $bodyKg ELSE 0 END)';
+    final rows = await db.rawQuery(
+      '''
+      SELECT w.date AS date, SUM($load * s.reps) AS volume
+      FROM sets s JOIN workouts w ON w.id = s.workout_id
+      JOIN exercises e ON e.id = s.exercise_id
+      WHERE s.exercise_id = ? AND s.completed = 1
+      GROUP BY w.id
+      ORDER BY w.date
+    ''',
+      [exerciseId],
+    );
+    return rows
+        .map(
+          (r) => (
+            date: DateTime.fromMillisecondsSinceEpoch(r['date'] as int),
+            volume: (r['volume'] as num).toDouble(),
+          ),
+        )
+        .toList();
+  }
+
+  /// Every completed set joined with its workout and exercise, oldest first.
+  /// Feeds the metrics engine (all KPI maths happens in Dart, not SQL).
+  ///
+  /// The weight column is the load moved: for bodyweight lifts it already
+  /// includes [bodyKg], so the metrics engine needs no special case.
+  Future<List<MetricSet>> metricSets({double bodyKg = 0}) async {
+    final db = await _db;
+    // Bodyweight lifts store only the added load; add body weight to get the
+    // load actually moved. bodyKg is a double, so inlining it is safe.
+    final load =
+        '(s.weight + CASE WHEN e.bodyweight = 1 THEN $bodyKg ELSE 0 END)';
+    final rows = await db.rawQuery('''
+      SELECT s.workout_id, w.date, w.split_name, s.exercise_id,
+             e.name AS exercise_name, s.set_number, s.reps,
+             $load AS weight, s.rir
+      FROM sets s
+      JOIN workouts w ON w.id = s.workout_id
+      JOIN exercises e ON e.id = s.exercise_id
+      WHERE s.completed = 1
+      ORDER BY w.date, w.id, s.id
+    ''');
+    return rows.map(MetricSet.fromMap).toList();
+  }
+
+  // ---------------------------------------------------------------- templates
+
+  /// Templates with their set/exercise counts, A to Z.
+  Future<List<WorkoutTemplate>> getTemplates() async {
+    final db = await _db;
+    final rows = await db.rawQuery('''
+      SELECT t.*,
+        (SELECT COUNT(*) FROM template_sets
+           WHERE template_id = t.id) AS set_count,
+        (SELECT COUNT(DISTINCT exercise_id) FROM template_sets
+           WHERE template_id = t.id) AS exercise_count
+      FROM templates t
+      ORDER BY t.name COLLATE NOCASE
+    ''');
+    return rows.map(WorkoutTemplate.fromMap).toList();
+  }
+
+  Future<List<TemplateSet>> getTemplateSets(int templateId) async {
+    final db = await _db;
+    final rows = await db.rawQuery(
+      '''
+      SELECT ts.*, e.name AS exercise_name
+      FROM template_sets ts JOIN exercises e ON e.id = ts.exercise_id
+      WHERE ts.template_id = ?
+      ORDER BY ts.id
+    ''',
+      [templateId],
+    );
+    return rows.map(TemplateSet.fromMap).toList();
+  }
+
+  Future<void> _insertTemplateSets(
+    Transaction txn,
+    int templateId,
+    List<TemplateSet> sets,
+  ) async {
+    for (final s in sets) {
+      await txn.insert('template_sets', {
+        'template_id': templateId,
+        'exercise_id': s.exerciseId,
+        'set_number': s.setNumber,
+        'target_reps': s.targetReps,
+        'target_weight': s.targetWeight,
+      });
+    }
+  }
+
+  /// Returns the new template id. Throws a DatabaseException if the name is
+  /// already used (case-insensitive).
+  Future<int> createTemplate(WorkoutTemplate t, List<TemplateSet> sets) async {
+    final db = await _db;
+    return db.transaction((txn) async {
+      final id = await txn.insert('templates', t.toMap()..remove('id'));
+      await _insertTemplateSets(txn, id, sets);
+      return id;
+    });
+  }
+
+  /// Replaces the template's details and all of its sets.
+  Future<void> updateTemplate(WorkoutTemplate t, List<TemplateSet> sets) async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      await txn.update(
+        'templates',
+        t.toMap(),
+        where: 'id = ?',
+        whereArgs: [t.id],
+      );
+      await txn.delete(
+        'template_sets',
+        where: 'template_id = ?',
+        whereArgs: [t.id],
+      );
+      await _insertTemplateSets(txn, t.id!, sets);
+    });
+  }
+
+  /// Its sets are removed too (ON DELETE CASCADE).
+  Future<void> deleteTemplate(int id) async {
+    final db = await _db;
+    await db.delete('templates', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// "Save as template" from a past workout: copies its completed sets as
+  /// targets. Returns the new template id; throws a DatabaseException if the
+  /// name is already used.
+  Future<int> createTemplateFromWorkout(int workoutId, String name) async {
+    final db = await _db;
+    return db.transaction((txn) async {
+      final w = await txn.query(
+        'workouts',
+        where: 'id = ?',
+        whereArgs: [workoutId],
+      );
+      if (w.isEmpty) throw StateError('Workout $workoutId not found');
+
+      final templateId = await txn.insert('templates', {
+        'name': name,
+        'split_name': w.first['split_name'],
+        'notes': null,
+      });
+
+      final sets = await txn.query(
+        'sets',
+        where: 'workout_id = ? AND completed = 1',
+        whereArgs: [workoutId],
+        orderBy: 'id',
+      );
+      for (final s in sets) {
+        await txn.insert('template_sets', {
+          'template_id': templateId,
+          'exercise_id': s['exercise_id'],
+          'set_number': s['set_number'],
+          'target_reps': s['reps'],
+          'target_weight': s['weight'],
+        });
+      }
+      return templateId;
+    });
+  }
+
+  /// Starts a workout dated now, pre-filled with the template's sets as
+  /// PLANNED sets (completed = 0) for the user to tick off. Returns the new
+  /// workout id.
+  Future<int> startWorkoutFromTemplate(int templateId) async {
+    final db = await _db;
+    return db.transaction((txn) async {
+      final t = await txn.query(
+        'templates',
+        where: 'id = ?',
+        whereArgs: [templateId],
+      );
+      if (t.isEmpty) throw StateError('Template $templateId not found');
+
+      final workoutId = await txn.insert('workouts', {
+        'date': DateTime.now().millisecondsSinceEpoch,
+        'split_name': t.first['split_name'],
+        'notes': null,
+      });
+
+      final sets = await txn.query(
+        'template_sets',
+        where: 'template_id = ?',
+        whereArgs: [templateId],
+        orderBy: 'id',
+      );
+      for (final s in sets) {
+        await txn.insert('sets', {
+          'workout_id': workoutId,
+          'exercise_id': s['exercise_id'],
+          'set_number': s['set_number'],
+          'reps': s['target_reps'],
+          'weight': s['target_weight'],
+          'completed': 0,
+        });
+      }
+      return workoutId;
+    });
+  }
+
+  // ---------------------------------------------------------- export / import
+
+  /// Full backup as a JSON-encodable map.
+  Future<Map<String, Object?>> exportData() async {
+    final db = await _db;
+    return {
+      'version': 4,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'exercises': await db.query('exercises'),
+      'workouts': await db.query('workouts'),
+      'sets': await db.query('sets'),
+      'templates': await db.query('templates'),
+      'template_sets': await db.query('template_sets'),
+    };
+  }
+
+  /// Replaces ALL existing data with the backup. Runs in one transaction, so a
+  /// bad file leaves the current data untouched. Version 1 backups (no
+  /// templates, no completed column) still import.
+  Future<void> importData(Map<String, Object?> data) async {
+    final db = await _db;
+    await db.transaction((txn) async {
+      // Children before parents.
+      await txn.delete('template_sets');
+      await txn.delete('templates');
+      await txn.delete('sets');
+      await txn.delete('workouts');
+      await txn.delete('exercises');
+      // Parents before children.
+      for (final table in [
+        'exercises',
+        'workouts',
+        'sets',
+        'templates',
+        'template_sets',
+      ]) {
+        final rows = (data[table] as List? ?? const [])
+            .cast<Map<String, Object?>>();
+        for (final row in rows) {
+          await txn.insert(table, row);
+        }
+      }
+    });
+  }
+}
