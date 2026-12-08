@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../alternatives.dart';
 import '../models/exercise.dart';
 import '../models/set_log.dart';
 import '../models/workout_template.dart';
@@ -10,6 +11,7 @@ import '../state/workout_provider.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/stepper_field.dart';
+import '../widgets/swap_sheet.dart';
 
 /// One planned set while editing. Weight is kept in kilograms.
 class _Planned {
@@ -25,7 +27,7 @@ class _Planned {
 /// Uses the same flow as the session screen: pick an exercise, adjust the
 /// prefilled weight/reps with steppers, tap "Add set". Added sets are listed
 /// below, grouped by exercise; tap one to switch warm-up on or off, or swipe
-/// it away.
+/// it away. The swap button on a group replaces its exercise.
 class TemplateEditorScreen extends StatefulWidget {
   const TemplateEditorScreen({super.key, this.template});
 
@@ -161,6 +163,33 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
         _Planned(ex.id!, reps, _p.fromDisplay(shown), isWarmup: _warmup),
       ),
     );
+  }
+
+  /// Replaces one exercise's planned sets with an alternative. Reps are kept
+  /// and weights come from the new exercise's last session.
+  Future<void> _swap(int fromId) async {
+    final original = _p.exercises.firstWhere((e) => e.id == fromId);
+    final choice = await showSwapSheet(context, original);
+    if (choice == null || !mounted) return;
+    final last = await _p.lastSession(choice.id!);
+    if (!mounted) return;
+    setState(() {
+      final moving = _sets.where((s) => s.exerciseId == fromId).toList();
+      final weights = swapWeights(
+        [for (final s in moving) s.isWarmup],
+        [for (final s in last) s.weight],
+      );
+      for (var i = 0; i < moving.length; i++) {
+        _sets[_sets.indexOf(moving[i])] = _Planned(
+          choice.id!,
+          moving[i].reps,
+          weights[i],
+          isWarmup: moving[i].isWarmup,
+        );
+      }
+    });
+    // The input card may still show values for the replaced exercise.
+    if (_exercise?.id == fromId) await _selectExercise(choice);
   }
 
   /// Saves and closes; shows a snackbar if the name is already taken.
@@ -369,9 +398,20 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                child: Text(
-                  names[entry.key] ?? 'Exercise',
-                  style: textTheme.titleMedium,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        names[entry.key] ?? 'Exercise',
+                        style: textTheme.titleMedium,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Swap exercise',
+                      icon: const Icon(Icons.swap_horiz),
+                      onPressed: () => _swap(entry.key),
+                    ),
+                  ],
                 ),
               ),
               const Divider(),
@@ -412,7 +452,7 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
                       ),
                     ),
                     title: Text(
-                      '${p.fmtWeight(entry.value[i].weightKg)} ${p.unitLabel}'
+                      '${entry.value[i].weightKg == 0 && !p.isBodyweight(entry.key) ? 'No weight' : '${p.fmtWeight(entry.value[i].weightKg)} ${p.unitLabel}'}'
                           ' × ${entry.value[i].reps}',
                       style: textTheme.titleMedium?.copyWith(
                         // Warm-ups are dimmed.

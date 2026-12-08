@@ -14,6 +14,7 @@ import '../state/workout_provider.dart';
 import '../utils.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/stepper_field.dart';
+import '../widgets/swap_sheet.dart';
 
 /// Logs and edits the sets of one workout.
 ///
@@ -260,8 +261,28 @@ class _SessionScreenState extends State<SessionScreen> {
     await _reloadSets();
   }
 
-  /// Marks a planned set as done, keeping its planned weight and reps.
+  /// Offers alternatives to [original]. Its unticked sets move to the chosen
+  /// exercise, which is then picked in the input card.
+  Future<void> _swap(Exercise original) async {
+    final choice = await showSwapSheet(context, original);
+    if (choice == null || !mounted) return;
+    await _p.swapPlannedSets(
+      workoutId: widget.workoutId,
+      fromId: original.id!,
+      toId: choice.id!,
+    );
+    await _reloadSets();
+    if (mounted) await _selectExercise(choice);
+  }
+
+  /// A planned weighted set with no weight yet (swapped to a new exercise).
+  bool _needsWeight(SetLog s) =>
+      !s.completed && s.weight == 0 && !_p.isBodyweight(s.exerciseId);
+
+  /// Marks a planned set as done, keeping its planned weight and reps. A set
+  /// with no weight opens the editor instead, so 0 is never logged by a tap.
   Future<void> _tick(SetLog s) async {
+    if (_needsWeight(s)) return _editSet(s);
     await _p.updateSet(s.copyWith(completed: true));
     HapticFeedback.lightImpact();
     await _reloadSets();
@@ -492,6 +513,15 @@ class _SessionScreenState extends State<SessionScreen> {
                 ),
               ],
             ),
+            if (_exercise != null && widget.isActive)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => _swap(_exercise!),
+                  icon: const Icon(Icons.swap_horiz),
+                  label: const Text('Swap exercise'),
+                ),
+              ),
             if (_exercise != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
@@ -623,6 +653,16 @@ class _SessionScreenState extends State<SessionScreen> {
                     style: textTheme.titleMedium,
                   ),
                 ),
+                if (widget.isActive && sets.any((s) => !s.completed))
+                  IconButton(
+                    tooltip: 'Swap exercise',
+                    icon: const Icon(Icons.swap_horiz),
+                    onPressed: () => _swap(
+                      p.exercises.firstWhere(
+                            (e) => e.id == sets.first.exerciseId,
+                      ),
+                    ),
+                  ),
                 Text(
                   'Top ${_weightText(p, topWeight, bw, withUnit: true)}',
                   style: textTheme.bodySmall?.copyWith(
@@ -666,7 +706,7 @@ class _SessionScreenState extends State<SessionScreen> {
                 )
                     : Checkbox(value: false, onChanged: (_) => _tick(sets[i])),
                 title: Text(
-                  '${_weightText(p, sets[i].weight, bw, withUnit: true)} × ${sets[i].reps}',
+                  '${_needsWeight(sets[i]) ? 'Set weight' : _weightText(p, sets[i].weight, bw, withUnit: true)} × ${sets[i].reps}',
                   style: textTheme.titleMedium?.copyWith(
                     // Warm-ups are dimmed.
                     color: sets[i].isWarmup ? scheme.onSurfaceVariant : null,

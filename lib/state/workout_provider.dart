@@ -386,6 +386,22 @@ class WorkoutProvider extends ChangeNotifier {
     await _afterSetChange(s.workoutId);
   }
 
+  /// Swaps the unticked sets of one exercise for another in a live workout.
+  Future<void> swapPlannedSets({
+    required int workoutId,
+    required int fromId,
+    required int toId,
+  }) async {
+    final last = await lastSession(toId, excludeWorkoutId: workoutId);
+    await _repo.swapPlannedSets(
+      workoutId: workoutId,
+      fromId: fromId,
+      toId: toId,
+      lastWeights: [for (final s in last) s.weight],
+    );
+    await _afterSetChange(workoutId);
+  }
+
   Future<void> _afterSetChange(int workoutId) async {
     summaries[workoutId] = _summarize(
       await _repo.getSetsForWorkout(workoutId, onlyCompleted: true),
