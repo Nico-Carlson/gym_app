@@ -2,6 +2,9 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Sex used to pick the strength-standard tables. Null = not chosen yet.
+enum Sex { male, female }
+
 /// App preferences that are not about weight units (those stay in
 /// [WorkoutProvider] because the whole UI converts through them).
 ///
@@ -14,6 +17,7 @@ class SettingsProvider extends ChangeNotifier {
   static const _kRepMax = 'default_rep_max';
   static const _kMuscleMin = 'muscle_sets_min';
   static const _kMuscleMax = 'muscle_sets_max';
+  static const _kSex = 'sex';
 
   /// Allowed range for [weeklyTarget].
   static const int minWeeklyTarget = 1;
@@ -42,6 +46,9 @@ class SettingsProvider extends ChangeNotifier {
   /// Weekly working-set band per muscle (default 5-20).
   int muscleSetsMin = 5;
   int muscleSetsMax = 20;
+
+  /// Sex for strength-standard tables. Null until the user chooses one.
+  Sex? sex;
 
   /// Loads saved preferences. Call once at startup.
   Future<void> init() async {
@@ -157,4 +164,14 @@ class SettingsProvider extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Sets the sex used for strength standards and remembers it.
+  Future<void> setSex(Sex value) async {
+    if (value == sex) return;
+    sex = value;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kSex, value.name);
+    } catch (_) {}
+  }
 }

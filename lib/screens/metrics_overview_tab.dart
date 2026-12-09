@@ -6,9 +6,10 @@ import '../metrics.dart';
 import '../state/settings_provider.dart';
 import '../state/workout_provider.dart';
 import '../theme.dart';
-import '../widgets/weekly_muscle_card.dart';
 import '../widgets/action_card.dart';
 import '../widgets/kpi_card.dart';
+import '../widgets/strength_standards_card.dart';
+import '../widgets/weekly_muscle_card.dart';
 import 'records_screen.dart';
 
 /// Overview tab: the CRM-style KPI cards for the selected period.
@@ -157,6 +158,7 @@ class MetricsOverviewTab extends StatelessWidget {
           ),
         ),
         _full(_LiftsCard(m)),
+        _full(const StrengthStandardsCard()),
 
         // --------------------------------------------------------- overload
         const SectionHeader('Overload'),

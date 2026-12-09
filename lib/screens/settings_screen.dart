@@ -233,6 +233,27 @@ class SettingsScreen extends StatelessWidget {
             context,
             'The Metrics dashboard compares your weekly consistency to this.',
           ),
+          const ListTile(
+            title: Text('Sex for strength standards'),
+            subtitle: Text('Picks the reference tables on the Metrics dashboard'),
+          ),
+          _padded(
+            SegmentedButton<Sex>(
+              showSelectedIcon: false,
+              emptySelectionAllowed: true,
+              segments: const [
+                ButtonSegment(value: Sex.male, label: Text('Male')),
+                ButtonSegment(value: Sex.female, label: Text('Female')),
+              ],
+              selected: settings.sex == null ? <Sex>{} : {settings.sex!},
+              onSelectionChanged: (s) =>
+                  context.read<SettingsProvider>().setSex(s.first),
+            ),
+          ),
+          _hint(
+            context,
+            'Strength standards are sex-specific. Until this is set, no standard is shown.',
+          ),
           _stepperTile(
             context,
             title: 'Default min reps',
